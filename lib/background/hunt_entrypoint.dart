@@ -123,20 +123,12 @@ Future<void> runHeadlessHunt(AccountId accountId) async {
     if (heldMeal != null && !heldMeal.isConsumed) {
       final dateStr = formatPersianDate(hunt.targetDate!);
       final slotStr = mealSlotPersian(hunt.targetSlot);
-      await _announceConflict(
+      await _announceRefusal(
         bridge,
         accountId: accountId,
-        reason:
+        body:
             'شما برای این وعده ($slotStr) در تاریخ ($dateStr) از قبل غذا رزرو کرده‌اید. طبق قوانین سلف، امکان داشتن دو غذا در یک وعده وجود ندارد.',
       );
-      final currentHunt = await services.huntConfigStore.load(accountId);
-      if (currentHunt != null && currentHunt.enabled) {
-        await services.huntConfigStore.save(
-          accountId,
-          currentHunt.copyWith(enabled: false),
-        );
-      }
-      await bridge.cancelHuntAlarm(accountId);
       // The request is answered here, so it is cleared here.
       //
       // This branch switches the hunt **off**, and the in-app path refuses to
@@ -145,8 +137,7 @@ Future<void> runHeadlessHunt(AccountId accountId) async {
       // one the pre-flight refusal below follows: the side that acts clears the
       // record.
       await _clearPendingRequest(bridge, accountId);
-      services.dispose();
-      await _releaseService(bridge, accountId: accountId);
+      await _finishHunt(services, bridge, accountId);
       return;
     }
   }
@@ -172,18 +163,9 @@ Future<void> runHeadlessHunt(AccountId accountId) async {
     await _announceRefusal(
       bridge,
       accountId: accountId,
-      failures: verdict.failures,
+      body: describePreflightFailures(verdict.failures),
     );
-    final currentHunt = await services.huntConfigStore.load(accountId);
-    if (currentHunt != null && currentHunt.enabled) {
-      await services.huntConfigStore.save(
-        accountId,
-        currentHunt.copyWith(enabled: false),
-      );
-    }
-    await bridge.cancelHuntAlarm(accountId);
-    services.dispose();
-    await _releaseService(bridge, accountId: accountId);
+    await _finishHunt(services, bridge, accountId);
     return;
   }
 
@@ -212,11 +194,27 @@ Future<void> runHeadlessHunt(AccountId accountId) async {
   // service — and the foreground service has a daily limit on Android 15+.
   await _awaitCompletion(services.engine, _ruleId(accountId));
 
-  final completedHunt = await services.huntConfigStore.load(accountId);
-  if (completedHunt != null && completedHunt.enabled) {
+  await _finishHunt(services, bridge, accountId);
+}
+
+/// Ends a hunt that will not run, or has finished running.
+///
+/// Three exits end the same way — a held meal for the target slot, a failed
+/// pre-flight, and a completed run — so they share one path: the hunt is
+/// switched off so no alarm can start it again, its alarm is cancelled, the
+/// services are disposed, and the foreground service is released. Keeping the
+/// order here is what stops a fourth exit from quietly forgetting a step; the
+/// steps themselves are unchanged.
+Future<void> _finishHunt(
+  AppServices services,
+  PlatformBridge bridge,
+  AccountId accountId,
+) async {
+  final currentHunt = await services.huntConfigStore.load(accountId);
+  if (currentHunt != null && currentHunt.enabled) {
     await services.huntConfigStore.save(
       accountId,
-      completedHunt.copyWith(enabled: false),
+      currentHunt.copyWith(enabled: false),
     );
   }
   await bridge.cancelHuntAlarm(accountId);
@@ -313,46 +311,28 @@ Future<void> _awaitCompletion(SnipeEngine engine, String ruleId) async {
 /// Announces a refusal, with its reason.
 ///
 /// A headless hunt that silently did nothing is indistinguishable from a
-/// broken app — and the student has no screen to check. So the refusal is
-/// said out loud, with the same wording the hunt screen uses.
+/// broken app — and the student has no screen to check. So the hunt says why
+/// it is not running, with the wording the hunt screen uses: a failed
+/// pre-flight, and a meal already held for the target slot.
+///
+/// One posting path for both, because the notice is the same notice — the
+/// only difference is the sentence, and two copies of the id arithmetic would
+/// be two chances to get the per-account slot wrong.
 Future<void> _announceRefusal(
   PlatformBridge bridge, {
   required AccountId accountId,
-  required List<PreflightFailure> failures,
+  required String body,
 }) async {
-  final reason = describePreflightFailures(failures);
   try {
     await bridge.postNotification(
       id: _refusalNotificationId(accountId),
       title: '🔎 شکار انجام نشد',
-      body: reason,
+      body: body,
       deepLink: null,
     );
   } catch (_) {
     // A failure to announce is ugly, not dangerous. The hunt did not run, and
     // the student will see that on the screen next time they open the app.
-  }
-}
-
-/// Announces a reservation conflict before starting the hunt.
-///
-/// The conflict names the account for the same reason a refusal does: two
-/// accounts can both be refused at once, and a shared id would make the
-/// second notice replace the first.
-Future<void> _announceConflict(
-  PlatformBridge bridge, {
-  required AccountId accountId,
-  required String reason,
-}) async {
-  try {
-    await bridge.postNotification(
-      id: _refusalNotificationId(accountId),
-      title: '🔎 شکار انجام نشد',
-      body: reason,
-      deepLink: null,
-    );
-  } catch (_) {
-    // A failure to announce is ugly, not dangerous.
   }
 }
 
@@ -377,7 +357,7 @@ const int _refusalNotificationBaseId = 5151;
 /// account's outcome — a success could be overwritten by a refusal, or the
 /// reverse. Values are otherwise opaque: Android only compares them.
 int _refusalNotificationId(AccountId accountId) =>
-    _refusalNotificationBaseId + (accountId.hashCode.abs() % 1000);
+    _refusalNotificationBaseId + (accountId.hashCode % 1000).abs();
 
 /// Clears the pending hunt request for [accountId].
 ///

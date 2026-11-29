@@ -62,7 +62,7 @@ class HuntService {
   /// Generates a distinct notification id per account so concurrent accounts
   /// do not overwrite each other's outcome notifications.
   static int outcomeNotificationId(AccountId accountId) =>
-      _outcomeNotificationId + (accountId.hashCode.abs() % 1000);
+      _outcomeNotificationId + (accountId.hashCode % 1000).abs();
 
   /// Starts a hunt for [accountId].
   ///

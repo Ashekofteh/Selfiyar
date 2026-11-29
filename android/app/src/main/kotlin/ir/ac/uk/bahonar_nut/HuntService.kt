@@ -47,23 +47,56 @@ class HuntService : Service() {
 
         private const val FOREGROUND_ID = 4201
 
-        /** Accounts whose hunt currently needs this foreground service alive. */
+        /**
+         * Accounts whose hunt currently needs this foreground service alive.
+         *
+         * Keyed by [refKey], never by the raw payload — see there.
+         */
         internal val active = linkedSetOf<String>()
 
+        /**
+         * The ref-count key for an account id.
+         *
+         * ## Why not the raw payload
+         *
+         * The payload is *data handed to the engine*, not an identity. It
+         * happens to carry the account id today, and the start path passes
+         * the same string the stop path will pass — but a key made from the
+         * raw string is only equal to the stop's when both arrive character
+         * for character. One padded value, one start that carries more than
+         * an id, and the entry can never be removed: the service then stays
+         * in the foreground for an account that has no hunt, until the whole
+         * process is killed.
+         *
+         * So identity is the account id, trimmed once, and both sides of the
+         * count derive it from the same place. Null or blank is not an
+         * identity at all, and returns null: a hunt that cannot be named
+         * cannot be counted per account.
+         */
+        internal fun refKey(accountId: String?): String? =
+            accountId?.trim()?.takeIf { it.isNotEmpty() }
+
         internal fun registerAccount(accountId: String?) {
-            if (!accountId.isNullOrBlank()) {
-                active.add(accountId)
-            }
+            val key = refKey(accountId) ?: return
+            synchronized(active) { active.add(key) }
         }
 
-        internal fun unregisterAccount(accountId: String?): Boolean {
-            if (accountId == null) {
-                active.clear()
-                return true
+        /**
+         * Releases [accountId], or every account when it is null.
+         *
+         * Returns whether nothing is left to keep the service alive. A blank
+         * id is not a stop-all — it names no account, so it releases nothing;
+         * only an explicit null means "stop everything".
+         */
+        internal fun unregisterAccount(accountId: String?): Boolean =
+            synchronized(active) {
+                if (accountId == null) {
+                    active.clear()
+                } else {
+                    refKey(accountId)?.let { active.remove(it) }
+                }
+                active.isEmpty()
             }
-            active.remove(accountId)
-            return active.isEmpty()
-        }
 
         /**
          * Starts the service, optionally with a payload describing the hunt.
@@ -71,15 +104,21 @@ class HuntService : Service() {
          * [fromDart] marks the start as the Dart side's own request. Every
          * other start is the platform asking on its own behalf, and those
          * are the ones that have to be recorded.
+         *
+         * The account is registered **after** the system accepts the start.
+         * A start can be refused outright on Android 12+ (a foreground start
+         * from the background), and a refusal throws before `onStartCommand`
+         * or `onDestroy` can ever run — so a key added beforehand would stay
+         * behind with no service and no hunt to release it.
          */
         fun start(context: Context, payload: String?, fromDart: Boolean = false) {
-            registerAccount(payload)
             val intent = Intent(context, HuntService::class.java).apply {
                 action = ACTION_START
                 if (payload != null) putExtra(EXTRA_PAYLOAD, payload)
                 putExtra(EXTRA_FROM_DART, fromDart)
             }
             context.startForegroundService(intent)
+            registerAccount(payload)
         }
 
         /**
@@ -112,6 +151,10 @@ class HuntService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            // A stop intent names no account, so it is a stop of everything —
+            // and the count is cleared here rather than left for `onDestroy`,
+            // which does not run if the process is killed first.
+            unregisterAccount(null)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -172,6 +215,10 @@ class HuntService : Service() {
                     // notification the user cannot clear. The request stays
                     // owed, and the hunt starts when the app next runs.
                     stopForeground(STOP_FOREGROUND_REMOVE)
+                    // The key is dropped here, not left for `onDestroy`: if the
+                    // process is killed, `onDestroy` never runs, and a key for
+                    // a hunt that never started would keep the count non-empty.
+                    unregisterAccount(payload)
                     stopSelf()
                 }
             }
@@ -198,7 +245,10 @@ class HuntService : Service() {
     }
 
     override fun onDestroy() {
-        active.clear()
+        // The service is gone, so no account can still be served by it. Every
+        // exit path above has already dropped its own key; this is the
+        // backstop for the ones the system takes away (a kill, a crash).
+        unregisterAccount(null)
         // The engine dies with the service. A second Flutter engine is a
         // second Dart VM, and a VM held for nothing is a battery drain — so
         // the hunt's lifetime and the engine's lifetime are the same.

@@ -2,6 +2,7 @@ package ir.ac.uk.bahonar_nut
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -49,6 +50,33 @@ class HuntServiceRefTest {
         val shouldStop2 = HuntService.unregisterAccount("user-2")
         assertTrue("Service should stop when last account finishes", shouldStop2)
         assertTrue(HuntService.active.isEmpty())
+    }
+
+    @Test
+    fun `the ref key is the trimmed account id, not the raw payload`() {
+        assertEquals("user-1", HuntService.refKey("  user-1 "))
+        assertNull("a blank payload names no account", HuntService.refKey("   "))
+        assertNull(HuntService.refKey(null))
+    }
+
+    @Test
+    fun `a padded start is released by the plain account id`() {
+        HuntService.registerAccount(" user-1 ")
+
+        val shouldStop = HuntService.unregisterAccount("user-1")
+
+        assertTrue("The padded start and the plain stop are the same account", shouldStop)
+        assertTrue(HuntService.active.isEmpty())
+    }
+
+    @Test
+    fun `a blank stop is not a stop-all`() {
+        HuntService.registerAccount("user-1")
+
+        val shouldStop = HuntService.unregisterAccount("  ")
+
+        assertFalse("A blank id names no account, so it releases nothing", shouldStop)
+        assertEquals(setOf("user-1"), HuntService.active)
     }
 
     @Test
