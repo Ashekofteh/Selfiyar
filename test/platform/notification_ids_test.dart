@@ -50,6 +50,18 @@ void main() {
       NotificationIds.huntRefusalBase,
       NotificationIds.huntRefusalBase + NotificationIds.perAccountSlots - 1,
     ),
+    'the new-week notice': (
+      NotificationIds.menuWeekPublished,
+      NotificationIds.menuWeekPublished,
+    ),
+    'the menu-change notice': (
+      NotificationIds.menuChanged,
+      NotificationIds.menuChanged,
+    ),
+    'the meal status notices': (
+      NotificationIds.mealStatusBase,
+      NotificationIds.mealStatusBase + NotificationIds.mealStatusSlots - 1,
+    ),
   };
 
   group('the notification id bands', () {
@@ -126,6 +138,23 @@ void main() {
           NotificationIds.slotFor(account),
           inInclusiveRange(0, NotificationIds.perAccountSlots - 1),
         );
+      }
+    });
+
+    test('keep every meal status notice inside its band', () {
+      // The shell keys these by meal, not by account, and posts one for every
+      // day and slot it sees — so every possible key has to land in the band
+      // rather than on a hunt outcome.
+      for (var day = 1; day <= 31; day++) {
+        for (var slot = 0; slot < 3; slot++) {
+          expect(
+            NotificationIds.mealStatusId(day: day, slotIndex: slot),
+            inInclusiveRange(
+              NotificationIds.mealStatusBase,
+              NotificationIds.mealStatusBase + NotificationIds.mealStatusSlots - 1,
+            ),
+          );
+        }
       }
     });
   });

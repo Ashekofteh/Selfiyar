@@ -21,6 +21,7 @@ class NotificationBandTest {
         "reminder digests" to 4101..4103,
         "hunt outcomes" to 4150..5149,
         "hunt refusals" to 5151..6150,
+        "portal notices" to 6201..6749,
     )
 
     @Test

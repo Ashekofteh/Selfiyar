@@ -16,6 +16,7 @@
 /// 4101–4103   reminder digests: lunch, evening, next-week nudge
 /// 4150–5149   hunt outcomes, one slot per account
 /// 5151–6150   headless hunt refusals, one slot per account
+/// 6201–6749   portal notices: a new week, a menu change, each meal's status
 /// ```
 ///
 /// A per-account feature reserves [perAccountSlots] ids so two accounts can
@@ -63,4 +64,26 @@ abstract final class NotificationIds {
   /// or below zero, where Android still posts it as a notification of its own.
   static int slotFor(String accountId) =>
       (accountId.hashCode % perAccountSlots).abs();
+
+  /// The notice that the coming week's menu has been published.
+  static const int menuWeekPublished = 6201;
+
+  /// The notice that a menu or one of its prices changed.
+  static const int menuChanged = 6202;
+
+  /// The first id of the per-meal status band.
+  static const int mealStatusBase = 6250;
+
+  /// The ids the per-meal status band reserves.
+  static const int mealStatusSlots = 500;
+
+  /// The id of the notice that [day]'s [slotIndex] meal was booked or
+  /// cancelled.
+  ///
+  /// Keyed by the meal itself, not by the account: the notice says what
+  /// happened to that meal, and posting the same one twice should replace it
+  /// rather than stack a second copy. [day] is the Jalali day of the meal
+  /// (1–31) and [slotIndex] is 0–2, so the offset stays within the band.
+  static int mealStatusId({required int day, required int slotIndex}) =>
+      mealStatusBase + (day * 10 + slotIndex) % mealStatusSlots;
 }

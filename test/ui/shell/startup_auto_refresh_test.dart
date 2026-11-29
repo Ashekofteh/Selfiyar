@@ -9,6 +9,7 @@ import 'package:bahonar_nut/core/meal/models.dart';
 import 'package:bahonar_nut/core/portal/portal.dart';
 import 'package:bahonar_nut/core/auth/session_manager.dart';
 import 'package:bahonar_nut/core/shared/time.dart';
+import 'package:bahonar_nut/platform/notification_ids.dart';
 import 'package:bahonar_nut/platform/platform_bridge.dart';
 import 'package:bahonar_nut/platform/platform_services.dart';
 import 'package:bahonar_nut/ui/app_state.dart';
@@ -331,10 +332,10 @@ void main() {
 
       // Next week notification should be posted
       final nextWeekNotif = bridge.postedNotifications.firstWhere(
-        (n) => n['id'] == 4160,
+        (n) => n['id'] == NotificationIds.menuWeekPublished,
         orElse: () => {},
       );
-      expect(nextWeekNotif['id'], equals(4160));
+      expect(nextWeekNotif['id'], equals(NotificationIds.menuWeekPublished));
       expect(
         nextWeekNotif['body'],
         contains('برنامه غذایی هفته بعد در سامانه فعال شد'),

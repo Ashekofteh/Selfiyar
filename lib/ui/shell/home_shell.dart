@@ -22,6 +22,7 @@ import '../../core/auth/session_manager.dart'
 import '../../core/shared/time.dart';
 import '../../core/finance/top_up.dart';
 import '../../platform/hunt_service.dart';
+import '../../platform/notification_ids.dart';
 import '../../platform/platform_services.dart';
 import '../../platform/portal_sync.dart';
 import '../../platform/reminder_delivery.dart';
@@ -930,7 +931,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
     unawaited(
       widget.services.bridge.postNotification(
-        id: 4162 + (change.date.day * 10 + change.slot.index) % 500,
+        id: NotificationIds.mealStatusId(
+          day: change.date.day,
+          slotIndex: change.slot.index,
+        ),
         title: title,
         body: body,
         deepLink: 'reservations://${change.accountId}',
@@ -959,7 +963,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       const msg = 'برنامه غذایی هفته بعد در سامانه فعال شد.';
       unawaited(
         widget.services.bridge.postNotification(
-          id: 4160,
+          id: NotificationIds.menuWeekPublished,
           title: 'برنامه غذایی جدید',
           body: msg,
           deepLink: 'reservations://week/1',
@@ -1002,7 +1006,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
       unawaited(
         widget.services.bridge.postNotification(
-          id: 4161,
+          id: NotificationIds.menuChanged,
           title: 'تغییر در برنامه غذایی',
           body: msg,
           deepLink: 'reservations://menus',
