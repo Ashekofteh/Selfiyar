@@ -125,7 +125,9 @@ Future<void> runHeadlessHunt(AccountId accountId) async {
       final slotStr = mealSlotPersian(hunt.targetSlot);
       await _announceConflict(
         bridge,
-        'شما برای این وعده ($slotStr) در تاریخ ($dateStr) از قبل غذا رزرو کرده‌اید. طبق قوانین سلف، امکان داشتن دو غذا در یک وعده وجود ندارد.',
+        accountId: accountId,
+        reason:
+            'شما برای این وعده ($slotStr) در تاریخ ($dateStr) از قبل غذا رزرو کرده‌اید. طبق قوانین سلف، امکان داشتن دو غذا در یک وعده وجود ندارد.',
       );
       final currentHunt = await services.huntConfigStore.load(accountId);
       if (currentHunt != null && currentHunt.enabled) {
@@ -135,6 +137,14 @@ Future<void> runHeadlessHunt(AccountId accountId) async {
         );
       }
       await bridge.cancelHuntAlarm(accountId);
+      // The request is answered here, so it is cleared here.
+      //
+      // This branch switches the hunt **off**, and the in-app path refuses to
+      // run a hunt that is off — so a record left owed could never be cleared:
+      // every launch would read it, decline, and keep it. The rule is the same
+      // one the pre-flight refusal below follows: the side that acts clears the
+      // record.
+      await _clearPendingRequest(bridge, accountId);
       services.dispose();
       await _releaseService(bridge, accountId: accountId);
       return;
@@ -159,7 +169,11 @@ Future<void> runHeadlessHunt(AccountId accountId) async {
   // it.
   final verdict = await services.engine.preflight(rule, hunt: hunt);
   if (!verdict.passed) {
-    await _announceRefusal(bridge, verdict.failures);
+    await _announceRefusal(
+      bridge,
+      accountId: accountId,
+      failures: verdict.failures,
+    );
     final currentHunt = await services.huntConfigStore.load(accountId);
     if (currentHunt != null && currentHunt.enabled) {
       await services.huntConfigStore.save(
@@ -302,13 +316,14 @@ Future<void> _awaitCompletion(SnipeEngine engine, String ruleId) async {
 /// broken app — and the student has no screen to check. So the refusal is
 /// said out loud, with the same wording the hunt screen uses.
 Future<void> _announceRefusal(
-  PlatformBridge bridge,
-  List<PreflightFailure> failures,
-) async {
+  PlatformBridge bridge, {
+  required AccountId accountId,
+  required List<PreflightFailure> failures,
+}) async {
   final reason = describePreflightFailures(failures);
   try {
     await bridge.postNotification(
-      id: _refusalNotificationId,
+      id: _refusalNotificationId(accountId),
       title: '🔎 شکار انجام نشد',
       body: reason,
       deepLink: null,
@@ -320,13 +335,18 @@ Future<void> _announceRefusal(
 }
 
 /// Announces a reservation conflict before starting the hunt.
+///
+/// The conflict names the account for the same reason a refusal does: two
+/// accounts can both be refused at once, and a shared id would make the
+/// second notice replace the first.
 Future<void> _announceConflict(
-  PlatformBridge bridge,
-  String reason,
-) async {
+  PlatformBridge bridge, {
+  required AccountId accountId,
+  required String reason,
+}) async {
   try {
     await bridge.postNotification(
-      id: _refusalNotificationId,
+      id: _refusalNotificationId(accountId),
       title: '🔎 شکار انجام نشد',
       body: reason,
       deepLink: null,
@@ -336,11 +356,28 @@ Future<void> _announceConflict(
   }
 }
 
-/// The notification id of a headless refusal.
+/// The base notification id of a headless refusal.
+const int _refusalNotificationBaseId = 5151;
+
+/// The notification id of a headless refusal for [accountId].
 ///
-/// Separate from the success id, so a refusal and a success cannot replace
-/// one another.
-const int _refusalNotificationId = 4151;
+/// ## Why it is per account
+///
+/// A headless hunt runs once per account, and the phone can hold several. Two
+/// accounts can both be refused while the app is closed — one because the meal
+/// is already booked, another because the wallet is empty — and a single
+/// shared id would make the second notice replace the first, so the student
+/// would only ever learn about one of them. Each account gets its own slot in
+/// a 1000-wide band, the same scheme [HuntService] uses for outcomes.
+///
+/// ## Why the band is 5151 and not 4151
+///
+/// [HuntService.outcomeNotificationId] occupies 4150–5149 (4150 plus an
+/// account's slice), so a refusal based at 4151 would collide with another
+/// account's outcome — a success could be overwritten by a refusal, or the
+/// reverse. Values are otherwise opaque: Android only compares them.
+int _refusalNotificationId(AccountId accountId) =>
+    _refusalNotificationBaseId + (accountId.hashCode.abs() % 1000);
 
 /// Clears the pending hunt request for [accountId].
 ///

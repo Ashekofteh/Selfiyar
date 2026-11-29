@@ -110,13 +110,37 @@ abstract final class HuntBounds {
   /// The slowest an off-peak poll may be. The product owner's baseline.
   static const Duration maxOffPeakInterval = Duration(minutes: 15);
 
-  /// The hard cap on requests in one window, per account.
+  /// The floor of the request budget, per account — the ordinary backstop.
   ///
-  /// The budget, not the interval, is the ultimate backstop: even a hunt
-  /// configured at the fastest possible rate cannot exceed it.
+  /// At every finite rate the budget, not the interval, is the ultimate
+  /// backstop: a hunt cannot make more requests in its window than the rate
+  /// projects for it.
+  ///
+  /// **∞ is the one deliberate exception.** A student who moves the peak
+  /// slider to ∞ is asking for "no artificial wait" at the same time as
+  /// "don't stop me at a count I never saw", so [HuntConfig.computeBudget]
+  /// lifts the ceiling for that mode instead of quietly applying this floor.
+  /// See [infinityInterval].
   static const int defaultRequestBudget = 400;
 
   /// The sentinel for "no artificial wait": poll at the portal's own pace.
+  ///
+  /// ## This deliberately removes the request ceiling
+  ///
+  /// Every finite rate is bounded twice — by the interval and by the window's
+  /// request budget ([defaultRequestBudget] as the floor). Infinity mode keeps
+  /// only the first bound: [HuntConfig.computeBudget] returns a
+  /// sentinel-sized budget (one billion) so the hunt is not stopped early at a
+  /// number the student never chose. Applying the ceiling here would make ∞
+  /// mean "a 400-request hunt", which is a different setting than the one on
+  /// the slider.
+  ///
+  /// The window is still bounded — the hunt starts at `windowStart` and ends
+  /// at `windowEnd`, and the engine still stops on a purchase, a closed market
+  /// or an exhausted account. ∞ is *no client-side pacing*, not *no limits*;
+  /// what protects the account is the distribution window and the engine's
+  /// terminal states, not a counter. [HuntConfig.projectedRequests] reports
+  /// `-1` for this mode so the UI can say «نامحدود» rather than a number.
   static const Duration infinityInterval = Duration.zero;
 
   /// The minimum interval enforced during failure backoff.
@@ -415,7 +439,18 @@ class HuntConfig {
     final offPeakInterval = rate.offPeakInterval.inSeconds;
 
     if (rate.peakInterval == Duration.zero) {
-      // Unbounded in infinity mode per explicit user confirmation
+      // ∞: the ceiling is lifted **on purpose**, not by omission.
+      //
+      // The student chose the ∞ slider position, and the whole point of that
+      // choice is that the app does not stop asking at a count they never set.
+      // A finite budget here would silently become the real pacing — the run
+      // would end mid-window while the screen still said ∞. See
+      // [HuntBounds.infinityInterval] for what still bounds the run (the
+      // window and the engine's terminal states).
+      //
+      // The value is a large finite int rather than a type change so every
+      // consumer's arithmetic keeps working; the UI never prints it, because
+      // [HuntConfig.projectedRequests] answers -1 for this mode.
       return 1000000000;
     }
 
@@ -486,6 +521,10 @@ class HuntConfig {
   final bool enabled;
 
   /// Hard cap on requests in one window, per account.
+  ///
+  /// Sentinel-sized in ∞ mode, where the ceiling is deliberately lifted — see
+  /// [HuntBounds.infinityInterval]. Not a display value: the UI shows ∞ from
+  /// the rate, never this count.
   final int requestBudget;
 
   /// Whether the user has accepted the ban risk of a sub-10-second rate.
