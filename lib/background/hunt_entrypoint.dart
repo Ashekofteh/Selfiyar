@@ -56,6 +56,7 @@ import '../core/hunt/snipe.dart';
 import '../core/hunt/snipe_engine.dart';
 import '../core/shared/persian.dart' show formatPersianDate;
 import '../platform/hunt_service.dart';
+import '../platform/notification_ids.dart';
 import '../platform/platform_bridge.dart';
 import '../platform/platform_services.dart';
 
@@ -325,7 +326,7 @@ Future<void> _announceRefusal(
 }) async {
   try {
     await bridge.postNotification(
-      id: _refusalNotificationId(accountId),
+      id: refusalNotificationId(accountId),
       title: '🔎 شکار انجام نشد',
       body: body,
       deepLink: null,
@@ -335,9 +336,6 @@ Future<void> _announceRefusal(
     // the student will see that on the screen next time they open the app.
   }
 }
-
-/// The base notification id of a headless refusal.
-const int _refusalNotificationBaseId = 5151;
 
 /// The notification id of a headless refusal for [accountId].
 ///
@@ -356,8 +354,11 @@ const int _refusalNotificationBaseId = 5151;
 /// account's slice), so a refusal based at 4151 would collide with another
 /// account's outcome — a success could be overwritten by a refusal, or the
 /// reverse. Values are otherwise opaque: Android only compares them.
-int _refusalNotificationId(AccountId accountId) =>
-    _refusalNotificationBaseId + (accountId.hashCode % 1000).abs();
+///
+/// Public only so the band test can assert the range it produces; the band
+/// itself is owned by [NotificationIds].
+int refusalNotificationId(AccountId accountId) =>
+    NotificationIds.huntRefusalBase + NotificationIds.slotFor(accountId);
 
 /// Clears the pending hunt request for [accountId].
 ///

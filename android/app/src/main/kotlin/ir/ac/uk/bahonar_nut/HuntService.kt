@@ -45,7 +45,23 @@ class HuntService : Service() {
          */
         const val EXTRA_FROM_DART = "fromDart"
 
-        private const val FOREGROUND_ID = 4201
+        /**
+         * The foreground-service notice's id.
+         *
+         * A band of its own, and deliberately outside every Dart band: the
+         * reminder digests (4101–4103), hunt outcomes (4150–5149) and hunt
+         * refusals (5151–6150) are posted through the same
+         * `NotificationManager` by id alone, so an id inside one of those
+         * ranges would let that feature replace a running service's
+         * notification — and the service would go on running without one.
+         *
+         * Mirrored by `NotificationIds.foregroundService` in
+         * `lib/platform/notification_ids.dart`; `NotificationBandTest` holds
+         * the two together.
+         *
+         * `internal` so that test can read it.
+         */
+        internal const val FOREGROUND_ID = 4001
 
         /**
          * Accounts whose hunt currently needs this foreground service alive.

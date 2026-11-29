@@ -22,6 +22,7 @@ import '../core/reminder/nudge_schedule.dart';
 import '../core/reminder/reminder.dart';
 import '../core/reminder/reminder_compose.dart';
 import '../core/shared/time.dart';
+import 'notification_ids.dart';
 import 'platform_bridge.dart';
 
 /// A scheduled reminder slot.
@@ -49,9 +50,13 @@ class ReminderService {
   final LocalMealStore mealStore;
 
   /// The notification ids, one per slot, so a re-post replaces the old one.
-  static const int _lunchNotificationId = 4101;
-  static const int _eveningNotificationId = 4102;
-  static const int _nudgeNotificationId = 4103;
+  ///
+  /// The native delivery path (a closed app) posts the same ids, so the two
+  /// paths replace each other rather than stack — the bands live in
+  /// [NotificationIds].
+  static const int _lunchNotificationId = NotificationIds.reminderLunch;
+  static const int _eveningNotificationId = NotificationIds.reminderEvening;
+  static const int _nudgeNotificationId = NotificationIds.reminderNudge;
 
   /// The alarm request codes.
   static const int _lunchAlarm = 4201;

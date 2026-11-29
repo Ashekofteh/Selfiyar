@@ -28,6 +28,7 @@ import '../core/meal/meal_invariant.dart' show MealSource;
 import '../core/meal/models.dart';
 import '../core/hunt/snipe.dart';
 import '../core/hunt/snipe_engine.dart';
+import 'notification_ids.dart';
 import 'platform_bridge.dart';
 
 /// Runs hunts and reports their outcome.
@@ -56,18 +57,13 @@ class HuntService {
   /// Whether a hunt is currently running for [accountId].
   bool isHunting(AccountId accountId) => _activeHunts.contains(accountId);
 
-  /// The base notification id of the hunt outcome.
+  /// The notification id of the hunt outcome for [accountId].
   ///
-  /// Outcomes occupy 4150–5149, one slot per account; headless refusals take
-  /// 5151–6150 (`hunt_entrypoint.dart`) and the basket-sale notice 4050
-  /// (`basket_sale_monitor.dart`). The bands are distinct so no family of
-  /// notice can replace another's.
-  static const int _outcomeNotificationId = 4150;
-
-  /// Generates a distinct notification id per account so concurrent accounts
-  /// do not overwrite each other's outcome notifications.
+  /// Distinct per account, so concurrent accounts do not overwrite each
+  /// other's outcome notifications. The band itself is in
+  /// [NotificationIds], which owns every id the app posts.
   static int outcomeNotificationId(AccountId accountId) =>
-      _outcomeNotificationId + (accountId.hashCode % 1000).abs();
+      NotificationIds.huntOutcomeBase + NotificationIds.slotFor(accountId);
 
   /// Starts a hunt for [accountId].
   ///
