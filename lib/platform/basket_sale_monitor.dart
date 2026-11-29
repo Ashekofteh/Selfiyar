@@ -37,7 +37,15 @@ class BasketSaleMonitor {
   bool _isChecking = false;
 
   static const int alarmRequestCode = 4250;
-  static const int notificationId = 4150;
+
+  /// The id of the sale notice.
+  ///
+  /// A band of its own, outside the hunt's. Hunt outcomes occupy 4150–5149
+  /// and headless refusals 5151–6150, both per account — so a shared id let a
+  /// hunt outcome replace this notice, or this notice replace an outcome,
+  /// depending only on which arrived second. The monitor is a single instance,
+  /// so this one is a constant where the hunt's ids are not.
+  static const int notificationId = 4050;
   static const String payload = 'basket_sale_check';
   static const String deepLink = 'transactions';
 

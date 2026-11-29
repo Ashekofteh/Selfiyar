@@ -56,7 +56,12 @@ class HuntService {
   /// Whether a hunt is currently running for [accountId].
   bool isHunting(AccountId accountId) => _activeHunts.contains(accountId);
 
-  /// The default notification id of the hunt outcome.
+  /// The base notification id of the hunt outcome.
+  ///
+  /// Outcomes occupy 4150–5149, one slot per account; headless refusals take
+  /// 5151–6150 (`hunt_entrypoint.dart`) and the basket-sale notice 4050
+  /// (`basket_sale_monitor.dart`). The bands are distinct so no family of
+  /// notice can replace another's.
   static const int _outcomeNotificationId = 4150;
 
   /// Generates a distinct notification id per account so concurrent accounts
