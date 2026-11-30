@@ -17,6 +17,9 @@ analyzer:
     - macos/**
     - linux/**
     - ios/**
+    # Local evidence and throwaway harnesses are not app code. Keeping them out
+    # of analysis lets `flutter analyze` stay green without deleting evidence.
+    - scratch/**
 
 linter:
   # The lint rules applied to this project can be customized in the

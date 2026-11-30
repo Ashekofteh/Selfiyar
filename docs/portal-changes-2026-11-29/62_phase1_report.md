@@ -2,7 +2,7 @@
 
 **تاریخ:** ۱۴۰۵/۰۹/۰۹ — 2026-11-30
 **شاخه:** `fix/portal-8.11.2.0-login`
-**وضعیت:** پیاده‌سازی فاز ۱ انجام و در سه commit منطقی ثبت شد؛ ورود واقعی به پورتال هنوز به حساب آزمون و گذرواژه نیاز دارد.
+**وضعیت:** پیاده‌سازی و پذیرش زندهٔ فاز ۱ کامل شد؛ ورود واقعی، خطای گذرواژهٔ اشتباه، بازیابی نشست پس از restart و کپچای خودکار/دستی روی `8.11.2.0` تأیید شدند.
 **مبنا:** [`60_remediation-plan.md`](60_remediation-plan.md)، بخش ۴؛ و [`61_phase0_report.md`](61_phase0_report.md).
 
 ## ۱. خلاصهٔ اجرایی
@@ -17,8 +17,8 @@
 | `flutter test` | ✅ ۱۵۷۴ تست، ۰ شکست (۷۹ ثانیه) |
 | `flutter test test/core` | ✅ ۷۹۳ تست، ۰ شکست (۱۵ ثانیه) |
 | `flutter analyze lib test` | ✅ `No issues found!` |
-| `flutter analyze` کامل | ⚠️ ۱۴ info فقط در `scratch/rsa_spike/` (gitignored)؛ exit 1 — همان وضعیت پذیرفته‌شدهٔ فاز ۰ |
-| ورود واقعی | ❌ انجام نشد؛ نیازمند حساب آزمون و گذرواژه روی `8.11.2.0` |
+| `flutter analyze` کامل | ✅ پس از exclude کردن `scratch/**` در `analysis_options.yaml`؛ `No issues found!` |
+| ورود واقعی | ✅ انجام شد (۲۰۲۶-۱۱-۳۰)؛ `Reservation.aspx`، گذرواژهٔ اشتباه، restart و کپچای دستی تأیید شدند |
 
 ## ۲. فایل‌های تغییرکرده
 
@@ -101,9 +101,11 @@
 | `flutter test test/core` | `+793` — همه pass | ۱۵s | `scratch/phase1_debug/core_tests.log` |
 | `flutter test` | `+1574` — همه pass | ۷۹s | `scratch/phase1_debug/all_tests.log` |
 | `flutter analyze lib test` | `No issues found!` | ۱۱۳٫۴s | `scratch/phase1_debug/analyze_app.log` |
-| `flutter analyze` | ۱۴ info فقط در `scratch/rsa_spike/`؛ exit 1 | ۹٫۲s | `scratch/phase1_debug/analyze_all.log` |
+| `flutter analyze` | `No issues found!` (پس از exclude `scratch/**`) | ۶٫۱s | `scratch/phase1_debug/analyze_all_clean.log` |
 
 جمع تست‌های تازه ۲۳ است: ۷ + ۸ + ۸. baseline فاز ۰ برابر ۱۵۵۱ بود و ۱۵۵۱ + ۲۳ = ۱۵۷۴.
+
+اجرای مستقل نهایی روی درخت نهایی هم ۱۵۷۴ تست را با exit 0 گذراند: `scratch/phase1_debug/all_tests_final.log`.
 
 ### ۴.۱. پوشش شش مورد طرح
 
@@ -125,7 +127,24 @@
 
 این تست‌ها ثابت می‌کنند کلید بین تلاش‌ها cache نمی‌شود و `beginLogin` GET اضافه به صفحهٔ ورود نمی‌زند.
 
-### ۴.۳. تست واحد پارس/PEM
+### ۴.۳. پذیرش زنده روی `8.11.2.0` — ۲۰۲۶-۱۱-۳۰
+
+پس از تأمین حساب آزمون، همان مسیر واقعی اپ (`SessionManager` → `CullinanClient` → `CullinanAuth`) روی سرور اجرا شد. هارنس موقت در `scratch/phase1_live/live_login.dart` است و هیچ username، password، ciphertext یا cookie را چاپ نمی‌کند.
+
+| مورد | نتیجه |
+|---|---|
+| ورود خودکار | ✅ `SessionManager.ensureSession` → `SessionReady(wasReused=false)`؛ ۳ کوکی |
+| بدنهٔ POST | ✅ `txtUsername`/`txtPassword` هر دو base64 ۲۵۶ بایتی؛ هیچ‌کدام برابر plaintext نبود |
+| `Reservation.aspx` | ✅ `client.refresh` موفق |
+| restart | ✅ transport و client تازه، session از store بازیابی شد؛ `wasReused=true` و refresh موفق |
+| گذرواژهٔ اشتباه | ✅ `badCredentials` با پیام خود پورتال «نام کاربری یا کلمه عبور اشتباه است»؛ نه crash و نه «کلید نامعتبر» |
+| کپچای خودکار | ✅ solver تصویر واقعی را حل کرد و ورود کامل شد |
+| کپچای دستی | ✅ `SessionNeedsCaptcha` → `loginWithCaptcha` با چهار رقم خوانده‌شده توسط کاربر → ورود موفق و `Reservation.aspx` |
+| افشا | ✅ هیچ username/password/ciphertext/cookie چاپ یا ذخیره نشد |
+
+شاهد: `scratch/phase1_live/live_acceptance.log`. این پوشه gitignored است و commit نمی‌شود.
+
+### ۴.۴. تست واحد پارس/PEM
 
 `portal_rsa_test.dart` علاوه بر SPKI واقعی‌شکل، این موارد را پوشش می‌دهد:
 
@@ -138,14 +157,14 @@
 
 | # | معیار طرح | وضعیت |
 |---|---|---|
-| ۱ | ورود واقعی با حساب آزمون روی `8.11.2.0` و رسیدن به `Reservation.aspx` | ❌ انجام نشد؛ نیازمند حساب آزمون و گذرواژه |
-| ۲ | نبود نام کاربری/گذرواژهٔ plaintext در POST | ✅ تست خودکار؛ هر دو مقدار decrypt می‌شوند و با plaintext برابر نیستند |
-| ۳ | گذرواژهٔ اشتباه → خطای پورتال، نه crash و نه «کلید نامعتبر» | ✅ در سطح تست با صفحهٔ `lblLoginError`؛ ⚠️ تأیید زنده همراه مورد ۱ |
-| ۴ | ورود خودکار/بازیابی نشست پس از restart | ⚠️ مسیر موجود تغییر نکرده؛ تأیید زنده انجام نشد |
-| ۵ | کپچا با solver و ورود دستی | ✅ مسیر کپچا دست‌نخورده و تست قرارداد سبز؛ ⚠️ تأیید زنده انجام نشد |
+| ۱ | ورود واقعی با حساب آزمون روی `8.11.2.0` و رسیدن به `Reservation.aspx` | ✅ زنده، ۲۰۲۶-۱۱-۳۰؛ `Reservation.aspx` |
+| ۲ | نبود نام کاربری/گذرواژهٔ plaintext در POST | ✅ تست خودکار (decrypt) + زنده (۲۵۶ بایت و بدون plaintext) |
+| ۳ | گذرواژهٔ اشتباه → خطای پورتال، نه crash و نه «کلید نامعتبر» | ✅ تست + زنده؛ پیام خود پورتال و `badCredentials` |
+| ۴ | ورود خودکار/بازیابی نشست پس از restart | ✅ زنده؛ session از store پس از transport تازه بازیابی و refresh شد |
+| ۵ | کپچا با solver و ورود دستی | ✅ زنده؛ solver و `loginWithCaptcha` هر دو ورود موفق دادند |
 | ۶ | `loginSecurtxt=False` همچنان plaintext | ✅ تست |
-| ۷ | سبزی `flutter test`، `flutter test test/core` و analyze کد اپ | ✅ ۱۵۷۴ و ۷۹۳ تست؛ `flutter analyze lib test` بدون یافته. analyze کامل ۱۴ info فقط در `scratch/rsa_spike/` |
-| ۸ | نبود کلید خصوصی/گذرواژه/ciphertext در log | ✅ هیچ log تازه‌ای اضافه نشد؛ تست‌ها چیزی چاپ نمی‌کنند |
+| ۷ | سبزی `flutter test`، `flutter test test/core` و analyze کد اپ | ✅ ۱۵۷۴ و ۷۹۳ تست؛ `flutter analyze lib test` و `flutter analyze` کامل بدون یافته (پس از exclude `scratch/**`) |
+| ۸ | نبود کلید خصوصی/گذرواژه/ciphertext در log | ✅ هارنس زنده فقط وضعیت چاپ می‌کند؛ تست‌ها چیزی چاپ نمی‌کنند |
 
 ## ۶. انحراف‌ها از طرح
 
@@ -155,25 +174,24 @@
 4. **بسته‌بندی خطا:** `fromPem` هر خطای غیر از `FormatException` را هم به `FormatException` تبدیل می‌کند؛ طرح فقط پارس خام را نشان داده بود.
 5. **تست id/name:** یک تست اضافه برای اولویت `id` وقتی دو textarea هم‌نام وجود دارد.
 6. **نکتهٔ PointyCastle:** `RSAPrivateKey.publicExponent` در PointyCastle یک معکوس modulo phi است و می‌تواند نمایشی متفاوت از `65537` بدهد. تست‌ها به‌جای آن، `65537` را صریح assert می‌کنند؛ این فقط یک جزئیات helper تستی است و در کد اپ اثری ندارد.
+7. **Exclude تحلیل:** `scratch/**` به `analysis_options.yaml` اضافه شد تا `flutter analyze` کامل سبز شود و شواهد فاز ۰ حفظ شوند. کد اپ همچنان جداگانه با `flutter analyze lib test` بررسی می‌شود.
 
 ## ۷. ریسک‌ها و محدودیت‌ها
 
 | ریسک | وضعیت/کاهش |
 |---|---|
-| پذیرش بدنهٔ رمزشده توسط سرور واقعی | تا ورود واقعی اثبات نشده؛ قرارداد از روی HTML و JSEncrypt پورتال پیاده شده و با fixture سبز است |
+| پذیرش بدنهٔ رمزشده توسط سرور واقعی | ✅ ۲۰۲۶-۱۱-۳۰ با ورود واقعی اثبات شد؛ ciphertext ۲۵۶ بایتی پذیرفته شد |
 | چرخش کلید بین GET و POST | کلید از همان پاسخ خوانده می‌شود و GET اضافه زده نمی‌شود؛ تست چرخش این را ثابت می‌کند |
 | گذرواژهٔ بلندتر از ظرفیت RSA | PKCS#1 v1.5 حداکثر ۲۴۵ بایت برای کلید ۲۰۴۸ بیتی می‌پذیرد؛ در عمل رخ نمی‌دهد، اما خطای دوستانهٔ اختصاصی ندارد |
 | تغییر شکل صفحهٔ پورتال | کلید خالی/نامعتبر به پیام روشن فارسی تبدیل می‌شود، نه crash |
-| باقی‌ماندن ۱۴ info در `scratch/rsa_spike/` | مطابق معیار پذیرش، analyze کد اپ جداگانه سبز است؛ پیش از پذیرش نهایی spike حذف شود |
-| تأیید restart و solver | به ورود واقعی وابسته است و در این فاز انجام نشد |
+| باقی‌ماندن ۱۴ info در `scratch/rsa_spike/` | ✅ حل شد؛ `scratch/**` از تحلیل exclude شد و `flutter analyze` کامل سبز است |
+| تأیید restart و solver | ✅ ۲۰۲۶-۱۱-۳۰ زنده تأیید شد؛ restart، solver و ورود دستی |
 
 ## ۸. گام بعدی
 
-1. اجرای ورود واقعی با حساب آزمون روی `8.11.2.0` و تأیید رسیدن به `Reservation.aspx`.
-2. تکرار ورود با گذرواژهٔ اشتباه برای تأیید پیام پورتال.
-3. تأیید بازیابی نشست پس از restart و کار کردن solver/ورود دستی کپچا.
-4. سپس فاز ۲ (سقف شارژ ۱۵M و درگاه سکاد) طبق بخش ۵ طرح.
-5. پیش از پذیرش نهایی، حذف `scratch/rsa_spike/` یا محدود کردن معیار analyze به کد اپ.
+1. فاز ۲ (سقف شارژ ۱۵M و درگاه سکاد) طبق بخش ۵ طرح.
+2. فاز ۱٫۵ (آماده‌سازی hotfix/انتشار) در صورت نیاز.
+3. (اختیاری) پاک‌سازی شواهد موقت `scratch/phase1_live/` پس از انتشار.
 
 ## ۹. شواهد
 
@@ -185,8 +203,11 @@
 | `scratch/phase1_debug/targeted_tests.log` | ۲۳/۲۳ تست تازه با هم |
 | `scratch/phase1_debug/core_tests.log` | `flutter test test/core` — ۷۹۳ تست |
 | `scratch/phase1_debug/all_tests.log` | `flutter test` — ۱۵۷۴ تست |
+| `scratch/phase1_debug/all_tests_final.log` | اجرای مستقل نهایی `flutter test` — ۱۵۷۴ تست، exit 0 |
 | `scratch/phase1_debug/analyze_app.log` | `flutter analyze lib test` — بدون یافته |
-| `scratch/phase1_debug/analyze_all.log` | `flutter analyze` — ۱۴ info در `scratch/rsa_spike/` |
+| `scratch/phase1_debug/analyze_all_clean.log` | `flutter analyze` کامل پس از exclude `scratch/**` — بدون یافته |
+| `scratch/phase1_live/live_acceptance.log` | سه اجرای زنده: auto / wrong / manual؛ بدون دادهٔ حساس |
+| `scratch/phase1_live/live_login.dart` | هارنس موقت پذیرش زنده (gitignored) |
 
 شواهد در `scratch/` و طبق `.gitignore` خارج از commit هستند.
 
@@ -197,5 +218,6 @@
 | ۱ | `feat(portal): add RSA login key support` | وابستگی‌ها، `textareaValue`، `portal_rsa.dart`، fixtureها و تست‌های پارس |
 | ۲ | `feat(auth): encrypt login credentials when the portal asks` | اتصال `beginLogin`/`completeLogin` و تست قرارداد ورود |
 | ۳ | `docs(portal): add the Phase 1 report` | همین گزارش |
+| ۴ | `docs(portal): record the live Phase 1 acceptance` | پذیرش زنده، به‌روزرسانی وضعیت‌ها و exclude `scratch/**` |
 
 SHAهای دقیق در پاسخ نهایی به کاربر گزارش شده‌اند. هیچ commitای push نشد.
