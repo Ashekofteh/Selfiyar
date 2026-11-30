@@ -236,9 +236,19 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
   Future<void> _openInExternalBrowser({bool force = false}) async {
     if (!force && !widget.autoLaunchBrowser) return;
     if (widget.onLaunchExternalBrowser != null) {
-      await widget.onLaunchExternalBrowser!(widget.gateway);
+      try {
+        await widget.onLaunchExternalBrowser!(widget.gateway);
+      } catch (_) {
+        // Best-effort: a browser that cannot be opened must not break the
+        // payment screen, and tests may inject a launcher that throws.
+      }
       return;
     }
+    // `flutter test` runs on the host desktop, so `Platform.isWindows` is true
+    // inside a widget test even though no user is watching. Starting the real
+    // browser there leaves a stray tab behind on every test run; the injected
+    // callback above is the seam tests use when they want to observe a launch.
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return;
     final uriStr = widget.gateway.toString();
     try {
       if (Platform.isWindows) {
