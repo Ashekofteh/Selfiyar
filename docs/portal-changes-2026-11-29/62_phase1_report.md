@@ -105,7 +105,7 @@
 
 جمع تست‌های تازه ۲۳ است: ۷ + ۸ + ۸. baseline فاز ۰ برابر ۱۵۵۱ بود و ۱۵۵۱ + ۲۳ = ۱۵۷۴.
 
-اجرای مستقل نهایی روی درخت نهایی هم ۱۵۷۴ تست را با exit 0 گذراند: `scratch/phase1_debug/all_tests_final.log`.
+اجرای مستقل نهایی روی درخت نهایی هم ۱۵۷۴ تست را با exit 0 گذراند: `scratch/phase1_debug/all_tests_final2.log`. اجرای مستقل `flutter test test/core` هم ۷۹۳ تست را با exit 0 گذراند: `scratch/phase1_debug/core_tests_final.log`.
 
 ### ۴.۱. پوشش شش مورد طرح
 
@@ -204,6 +204,8 @@
 | `scratch/phase1_debug/core_tests.log` | `flutter test test/core` — ۷۹۳ تست |
 | `scratch/phase1_debug/all_tests.log` | `flutter test` — ۱۵۷۴ تست |
 | `scratch/phase1_debug/all_tests_final.log` | اجرای مستقل نهایی `flutter test` — ۱۵۷۴ تست، exit 0 |
+| `scratch/phase1_debug/all_tests_final2.log` | آخرین اجرای `flutter test` روی درخت نهایی — ۱۵۷۴ تست، exit 0 |
+| `scratch/phase1_debug/core_tests_final.log` | اجرای مستقل `flutter test test/core` — ۷۹۳ تست، exit 0 |
 | `scratch/phase1_debug/analyze_app.log` | `flutter analyze lib test` — بدون یافته |
 | `scratch/phase1_debug/analyze_all_clean.log` | `flutter analyze` کامل پس از exclude `scratch/**` — بدون یافته |
 | `scratch/phase1_live/live_acceptance.log` | سه اجرای زنده: auto / wrong / manual؛ بدون دادهٔ حساس |
