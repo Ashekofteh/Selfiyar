@@ -450,7 +450,7 @@ btnLogin=ورود سمت سرور
 
 - مبلغ `200,000` ریال (۲۰٬۰۰۰ تومان) با درگاه سکاد پرداخت شد.
 - `btnPay` با `followRedirects: false` → `302` + `Location` به `https://services.sekaad.ir/pay/...`.
-- بازگشت به `ePay_CallBack.aspx` → «موفق»؛ فاکتور `13339110448`؛ اعتبار از `0` به `200,000` ریال رسید.
+- بازگشت به `ePay_CallBack.aspx` → «موفق»؛ فاکتور `<redacted>`؛ اعتبار از `0` به `200,000` ریال رسید.
 - ردیف `MyePayList.aspx`: `Accept16.png` + `charged` + استعلام غیرفعال.
 - نتیجه: مسیر `beginTopUp` و نگاشت `charged` → `paid` درست است. جزئیات: `docs/portal-changes-2026-11-29/64_phase2_report.md` بخش ۴.۱.
 

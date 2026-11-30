@@ -19,7 +19,7 @@
 | `flutter test` | ✅ ۱۵۸۶/۱۵۸۶ (با `--concurrency=2`؛ اجرای پیش‌فرض به OOM محیطی خورد) |
 | `flutter analyze lib test` | ✅ `No issues found!` |
 | رفتار پرداخت/پارسر | ✅ بدون تغییر کد؛ آزمون زنده نشان داد `btnPay` همان `302` + `Location` را می‌دهد و ردیف `charged` واقعاً اعتبار می‌نشاند |
-| آزمون زندهٔ فاز ۲B | ✅ ۲۰۰٬۰۰۰ ریال با سکاد؛ فاکتور `13339110448`؛ اعتبار نهایی `200,000 ریال` |
+| آزمون زندهٔ فاز ۲B | ✅ ۲۰۰٬۰۰۰ ریال با سکاد؛ فاکتور `<redacted>`؛ اعتبار نهایی `200,000 ریال` |
 
 ## ۱. تغییرها به تفکیک فایل
 
@@ -123,9 +123,9 @@ throw TopUpRejectedException(
 | صفحهٔ تأیید | ✅ `btnPay` موجود؛ مبلغ `200000` ریال؛ اعتبار قبلی `0 ریال` |
 | `btnPay` با `followRedirects: false` | ✅ `302` + هدر `Location` به `https://services.sekaad.ir/pay/...` |
 | بازگشت درگاه | ✅ `ePay_CallBack.aspx`: «نتیجه تراکنش: موفق»، «پرداخت اینترنتی با موفقیت انجام شد» |
-| فاکتور | `13339110448` |
+| فاکتور | `<redacted>` |
 | اعتبار پس از پرداخت | ✅ `200,000 ریال` |
-| ردیف در `MyCullinan/MyePayList.aspx` | ✅ ردیف ۱: `Accept16.png`، پیام `charged`، مبلغ `200000`، فاکتور `13339110448`، استعلام `disabled` |
+| ردیف در `MyCullinan/MyePayList.aspx` | ✅ ردیف ۱: `Accept16.png`، پیام `charged`، مبلغ `200000`، فاکتور `<redacted>`، استعلام `disabled` |
 | نسخهٔ پورتال | `8.11.4.0` (پاورقی: `Last Update: 08/09/1405`) |
 
 **نتیجه:** ابهام `btnPay` حل شد؛ `beginTopUp` با همان `302` + `Location` کار می‌کند و نیازی به هندل فرم/JS نیست. ابهام `charged` هم حل شد: ردیف `Accept16.png` + `charged` با اعتبار واقعی ۲۰۰٬۰۰۰ ریال همراه بود، پس نگاشت فعلی پارسر (آیکون → `paid`) درست است. هیچ تغییر کدی برای این دو مورد لازم نبود.
@@ -165,7 +165,7 @@ throw TopUpRejectedException(
 | `scratch/phase2/analyze_app.log` | `flutter analyze lib test` — بدون یافته |
 | `scratch/portal_live/out/live_2026-11-30/20_confirmation.html` | صفحهٔ تأیید ۲۰۰٬۰۰۰ ریال و وجود `btnPay` |
 | `scratch/portal_live/out/live_2026-11-30/30_btnpay_headers.txt` | پاسخ `302` و وجود `Location` (بدون توکن کامل) |
-| `scratch/portal_live/out/live_2026-11-30/40_callback.html` | صفحهٔ بازگشت: «موفق»، فاکتور `13339110448`، اعتبار `200,000 ریال` |
+| `scratch/portal_live/out/live_2026-11-30/40_callback.html` | صفحهٔ بازگشت: «موفق»، فاکتور `<redacted>`، اعتبار `200,000 ریال` |
 | `scratch/portal_live/out/live_2026-11-30/50_epay_list.html` | ردیف `charged` با `Accept16.png` و استعلام غیرفعال |
 | `scratch/portal_live/out/live_2026-11-30/60_topup_after.html` | `lblCredit` = `200,000 ریال` و نسخهٔ `8.11.4.0` |
 | `scratch/portal_live/live_topup_handoff.py` و `open_handoff.mjs` | بازتولید جریان و handoff به Edge با کوکی‌های `SameSite=None` |

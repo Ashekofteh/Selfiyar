@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html>
+<body>
+<form method="post" action="./MyTransaction.aspx" id="MainForm">
+    <input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="VS-TXN" />
+    <input type="hidden" name="__VIEWSTATEGENERATOR" id="__VIEWSTATEGENERATOR" value="GEN-TXN" />
+    <table class="GridviewStyle" style="border-collapse: collapse; width: 100%;">
+        <tr class="HeaderStyle">
+            <th scope="col" style="width: 5%;">جزئیات</th>
+            <th scope="col" style="width: 5%;">ردیف</th>
+            <th scope="col" style="width: 39%;">عنوان تراکنش</th>
+            <th scope="col" style="width: 10%;">تاریخ</th>
+            <th scope="col" style="width: 10%;">زمان</th>
+            <th scope="col" style="width: 15%;">مبلغ تراکنش</th>
+            <th scope="col" style="width: 16%;">اعتبار باقیمانده</th>
+        </tr>
+    </table>
+    <div class="GridviewStyle" style="overflow-y: scroll; overflow-x: hidden; height: 350px; width: 100%;">
+        <div>
+            <table class="GridviewStyle" cellspacing="0" rules="all" border="1" id="cphMain_grdContent" style="width:100%;border-collapse:collapse;">
+                <tr>
+                    <td style="width:5%;">
+                        <img id="cphMain_grdContent_imgDetail_0" title="جزئیات" src="../Images/Icon/Plus.png" src="" style="cursor: pointer;" />
+                        <div id="cphMain_grdContent_pnlOrders_0" style="display: none">
+                            <div>
+                                <table class="GridviewStyle_Detail" cellspacing="0" rules="all" border="1" id="cphMain_grdContent_grdDetail_0" style="width:85%;border-collapse:collapse;">
+                                    <tr class="HeaderStyle_Detail">
+                                        <th scope="col">نوع تراکنش</th><th scope="col">غذا</th><th scope="col">وعده</th><th scope="col">روز</th><th scope="col">تاریخ</th><th scope="col">تعداد</th><th scope="col">مبلغ</th>
+                                    </tr><tr>
+                                        <td style="width:30.6%;">رزرو غذا</td><td style="width:15%;">چلو اکبرجوجه</td><td style="width:10%;">ناهار</td><td style="width:12.7%;">یکشنبه</td><td style="width:12.7%;">1405/09/08</td><td style="width:10%;">1</td><td style="width:11%;">500000</td>
+                                    </tr>
+                                </table>
+                            </div>
+                        </div>
+                    </td><td style="width:5%;">1</td><td style="width:39%;">رزرو هفتگی ناهار</td><td style="width:10%;">1405/09/06</td><td style="width:10%;">17:43:17</td><td style="width:15%;">-500000</td><td style="width:14%;">0</td>
+                </tr><tr>
+                    <td style="width:5%;">
+                        <div id="cphMain_grdContent_pnlOrders_1" style="display: none">
+                            <div></div>
+                        </div>
+                    </td><td style="width:5%;">2</td><td style="width:39%;">افزایش اعتبار اینترنتی</td><td style="width:10%;">1405/09/06</td><td style="width:10%;">17:40:14</td><td style="width:15%;">500000</td><td style="width:14%;">500000</td>
+                </tr><tr>
+                    <td style="width:5%;">
+                        <img id="cphMain_grdContent_imgDetail_2" title="جزئیات" src="../Images/Icon/Plus.png" src="" style="cursor: pointer;" />
+                        <div id="cphMain_grdContent_pnlOrders_2" style="display: none">
+                            <div>
+                                <table class="GridviewStyle_Detail" cellspacing="0" rules="all" border="1" id="cphMain_grdContent_grdDetail_2" style="width:85%;border-collapse:collapse;">
+                                    <tr class="HeaderStyle_Detail">
+                                        <th scope="col">نوع تراکنش</th><th scope="col">غذا</th><th scope="col">وعده</th><th scope="col">روز</th><th scope="col">تاریخ</th><th scope="col">تعداد</th><th scope="col">مبلغ</th>
+                                    </tr><tr>
+                                        <td style="width:30.6%;">انصراف از رزرو غذا</td><td style="width:15%;">خوراک سالاد الویه</td><td style="width:10%;">شام</td><td style="width:12.7%;">یکشنبه</td><td style="width:12.7%;">1405/08/10</td><td style="width:10%;">1</td><td style="width:11%;">350000</td>
+                                    </tr>
+                                </table>
+                            </div>
+                        </div>
+                    </td><td style="width:5%;">3</td><td style="width:39%;">رزرو هفتگی شام</td><td style="width:10%;">1405/08/08</td><td style="width:10%;">19:34:20</td><td style="width:15%;">-350000</td><td style="width:14%;">850000</td>
+                </tr>
+            </table>
+        </div>
+    </div>
+</form>
+</body>
+</html>
