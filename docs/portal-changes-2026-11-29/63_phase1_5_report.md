@@ -2,7 +2,7 @@
 
 **تاریخ:** ۱۴۰۵/۰۹/۰۹ — 2026-11-30
 **شاخه:** `fix/portal-8.11.2.0-login`
-**وضعیت:** دو یافتهٔ غیرمسدودکنندهٔ داوری فاز ۱ بسته شد؛ رفتار امن/قدیمی ورود و مسیر خطاها بدون تغییر باقی ماند.
+**وضعیت:** دو یافتهٔ غیرمسدودکنندهٔ داوری فاز ۱ بسته شد و پنج مورد جزئی بازبینی فاز ۱٫۵ هم پوشش داده شد؛ کد و آزمون کامل‌اند و انتشار hotfix A (`2.0.9+32`) باقی است.
 **مبنا:** [`62_phase1_report.md`](62_phase1_report.md) بخش ۱۱ (داوری مستقل) و [`60_remediation-plan.md`](60_remediation-plan.md).
 
 ## ۰. یادداشت نام‌گذاری
@@ -19,9 +19,9 @@
 |---|---|
 | یافتهٔ ۱: گذرواژهٔ بلندتر از ظرفیت RSA | ✅ خطای روشن فارسی پیش از POST؛ بدون fallback به plaintext |
 | یافتهٔ ۲: state کهنه در `beginLogin` | ✅ پاک‌سازی `_pendingLogins[accountId]` در شروع هر تلاش |
-| تست‌های هدفمند | ✅ ۲۱/۲۱ (۱۰ تست `PortalRsaKey` + ۱۱ تست قرارداد ورود) |
-| `flutter test test/core` | ✅ ۷۹۳/۷۹۳ |
-| `flutter test` | ✅ ۱۵۷۹/۱۵۷۹ |
+| تست‌های هدفمند | ✅ ۵۸/۵۸ در سه فایل (۲۳ تست کلید/قرارداد ورود + ۳۵ تست `session_manager`) |
+| `flutter test test/core` | ✅ ۷۹۴/۷۹۴ |
+| `flutter test` | ✅ ۱۵۸۲/۱۵۸۲ |
 | `flutter analyze lib test` | ✅ `No issues found!` |
 | رفتار `loginSecurtxt=True` | ✅ بدون تغییر؛ هر دو credential رمزنگاری می‌شوند |
 | رفتار `loginSecurtxt=False` | ✅ بدون تغییر؛ بدنهٔ plaintext قدیمی |
@@ -54,7 +54,7 @@
 
 ### ۲.۲. state کهنهٔ `_pendingLogins` پس از `beginLogin` ناموفق
 
-**مشکل:** اگر یک `beginLogin` موفق state ای برای حساب می‌ساخت و تلاش دوم `beginLogin` شکست می‌خورد، state تلاش اول باقی می‌ماند. `completeLogin` بعدی می‌توانست با viewstate/key قدیمی POST کند. این وضعیت plaintext نمی‌فرستاد (چون pending قبلی فلگ امن خودش را داشت)، اما state کهنه و گمراه‌کننده بود.
+**مشکل:** اگر یک `beginLogin` موفق state ای برای حساب می‌ساخت و تلاش دوم `beginLogin` شکست می‌خورد، state تلاش اول باقی می‌ماند. `completeLogin` بعدی می‌توانست با viewstate/key قدیمی POST کند. خطر عملی آن کم بود، چون فلگ امنیتی معمولاً در کل نسخهٔ پورتال یکسان است؛ اما اگر صفحهٔ اول legacy و صفحهٔ دوم امن بود، state کهنه می‌توانست با فلگ/کلید قدیمی POST کند. در هر حال state کهنه و گمراه‌کننده بود.
 
 **اصلاح:** در ابتدای `beginLogin` و پیش از هر I/O:
 
@@ -70,8 +70,9 @@ _pendingLogins.remove(accountId);
 |---|---|---|
 | `lib/adapter/cullinan/portal_rsa.dart` | تغییر | افزودن `maxPlaintextBytes`، `canEncrypt` و نگهبان ظرفیت در `encrypt` |
 | `lib/adapter/cullinan/cullinan_auth.dart` | تغییر | پاک‌سازی pending در شروع `beginLogin`؛ بررسی ظرفیت هر دو credential و خطای روشن در `completeLogin` |
-| `test/adapter/cullinan/portal_rsa_test.dart` | تغییر | ۲ تست ظرفیت بلوک: سقف ۲۴۵ بایت و رد یک بایت اضافه |
-| `test/adapter/cullinan/cullinan_auth_rsa_test.dart` | تغییر | ۳ تست: credential بلند، جایگزینی صفحه در تلاش دوم، پاک شدن state پس از شکست تلاش دوم |
+| `test/adapter/cullinan/portal_rsa_test.dart` | تغییر | ۳ تست ظرفیت: سقف ۲۴۵ بایت، بلوک حداکثری، و شمارش بایت UTF-8 |
+| `test/adapter/cullinan/cullinan_auth_rsa_test.dart` | تغییر | ۴ تست: credential بلند (گذرواژه و نام کاربری)، جایگزینی صفحه در تلاش دوم، پاک شدن state پس از شکست تلاش دوم |
+| `test/core/auth/session_manager_test.dart` | تغییر | ۱ تست: نگاشت خطای طول credential به `badCredentials` بدون retry گذرا |
 | `docs/portal-changes-2026-11-29/63_phase1_5_report.md` | **تازه** | همین گزارش |
 | `docs/portal-changes-2026-11-29/62_phase1_report.md` | تغییر | بستن یافته‌ها و ارجاع به این گزارش |
 | `docs/portal-changes-2026-11-29/60_remediation-plan.md` | تغییر | هم‌نام‌سازی فاز ۱٫۵ با تکمیل ورود RSA |
@@ -81,20 +82,23 @@ _pendingLogins.remove(accountId);
 
 | آزمون | نتیجه |
 |---|---|
-| `flutter test test/adapter/cullinan/portal_rsa_test.dart test/adapter/cullinan/cullinan_auth_rsa_test.dart` | ✅ ۲۱/۲۱ |
-| `flutter test test/core` | ✅ ۷۹۳/۷۹۳ |
-| `flutter test` | ✅ ۱۵۷۹/۱۵۷۹ |
+| `flutter test test/adapter/cullinan/portal_rsa_test.dart test/adapter/cullinan/cullinan_auth_rsa_test.dart test/core/auth/session_manager_test.dart` | ✅ ۵۸/۵۸ |
+| `flutter test test/core` | ✅ ۷۹۴/۷۹۴ |
+| `flutter test` | ✅ ۱۵۸۲/۱۵۸۲ |
 | `flutter analyze lib test` | ✅ بدون یافته |
 
 تست‌های تازه:
 
 1. `PortalRsaKey block limits › reports the PKCS#1 v1.5 plaintext capacity` — سقف ۲۴۵ بایت و رفتار `canEncrypt` در مرز.
 2. `PortalRsaKey block limits › encrypts the maximum block and rejects one more byte` — رمزگشایی موفق بلوک حداکثری و `ArgumentError` برای یک بایت اضافه.
-3. `Phase 1.5 boundaries › a credential too long for the RSA block fails clearly before the POST` — `LoginRejectedException` با پیام روشن و `posts == 0`.
-4. `Phase 1.5 boundaries › a second beginLogin uses the new page and supersedes the old one` — viewstate و کلید صفحهٔ دوم استفاده می‌شوند.
-5. `Phase 1.5 boundaries › a failed second beginLogin clears the old pending page` — پس از شکست تلاش دوم، `completeLogin` state قبلی را نمی‌پذیرد و POSTی نمی‌زند.
+3. `PortalRsaKey block limits › counts UTF-8 bytes, not characters` — ۱۲۲ کاراکتر فارسی (۲۴۴ بایت) جا می‌شود و ۱۲۳ کاراکتر (۲۴۶ بایت) رد می‌شود.
+4. `Phase 1.5 boundaries › a credential too long for the RSA block fails clearly before the POST` — `LoginRejectedException` با پیام روشن و `posts == 0`.
+5. `Phase 1.5 boundaries › a username too long for the RSA block fails clearly before the POST` — همان قرارداد برای شاخهٔ نام کاربری.
+6. `Phase 1.5 boundaries › a second beginLogin uses the new page and supersedes the old one` — viewstate و کلید صفحهٔ دوم استفاده می‌شوند.
+7. `Phase 1.5 boundaries › a failed second beginLogin clears the old pending page` — پس از شکست تلاش دوم، `completeLogin` state قبلی را نمی‌پذیرد و POSTی نمی‌زند.
+8. `failure modes are explicit › an over-long RSA credential -> badCredentials with a clear reason` — `SessionManager` پیام روشن را با `badCredentials` برمی‌گرداند و retry نمی‌کند.
 
-تست شمارهٔ ۴ در برابر کد قبل هم سبز می‌شد (موفقیت تلاش دوم state را بازنویسی می‌کرد)؛ ارزشش این است که رفتار «آخرین صفحه برنده است» را قفل می‌کند. تست شمارهٔ ۵ تست رگرسیون واقعی یافتهٔ ۲ است و با کد قبلی شکست می‌خورد.
+تست شمارهٔ ۶ در برابر کد قبل هم سبز می‌شد (موفقیت تلاش دوم state را بازنویسی می‌کرد)؛ ارزشش این است که رفتار «آخرین صفحه برنده است» را قفل می‌کند. تست شمارهٔ ۷ تست رگرسیون واقعی یافتهٔ ۲ است. بازبینی مستقل با بازگرداندن `lib/` به `86949a2` و نگه‌داشتن تست‌های تازه تأیید کرد که پیش از اصلاح، تست طول credential به `ArgumentError` و تست state کهنه به یک POST موفق (state کهنه) می‌رسیدند.
 
 ## ۵. سازگاری و عدم تغییر رفتار
 
@@ -115,14 +119,44 @@ _pendingLogins.remove(accountId);
 
 | شاهد | محتوا |
 |---|---|
-| `scratch/phase1_5/targeted_tests.log` | ۲۱/۲۱ تست هدفمند |
-| `scratch/phase1_5/core_tests.log` | `flutter test test/core` — ۷۹۳ تست |
-| `scratch/phase1_5/all_tests.log` | `flutter test` — ۱۵۷۹ تست |
+| `scratch/phase1_5/targeted_tests.log` | ۵۸/۵۸ تست هدفمند در سه فایل |
+| `scratch/phase1_5/core_tests.log` | `flutter test test/core` — ۷۹۴ تست |
+| `scratch/phase1_5/all_tests.log` | `flutter test` — ۱۵۸۲ تست |
 | `scratch/phase1_5/analyze_app.log` | `flutter analyze lib test` — بدون یافته |
 
 شواهد در `scratch/` و طبق `.gitignore` خارج از commit هستند.
 
 ## ۸. گام بعدی
 
-1. بازبینی مستقل اختیاری همین بستهٔ کوچک.
+1. بازبینی مستقل همین بسته انجام شد (بخش ۹)؛ موارد جزئی آن هم پوشش داده شدند.
 2. انتشار hotfix A (`2.0.9+32`) و سپس فاز ۲ (سقف شارژ و درگاه سکاد).
+
+## ۹. داوری مستقل — ۲۰۲۶-۱۱-۳۰
+
+یک ایجنت مستقل با مدل `opencode/deepseek-v4.1-flash-free` دو commit `5145101` و `2e9f439` را بدون تکیه بر این گزارش بازبینی کرد. بازبینی فقط خواندنی بود؛ هیچ فایل، commit یا درخواست زنده‌ای به پورتال ایجاد نکرد. برای آزمون رگرسیون، یک کپی موقت از مخزن ساخت و `lib/` را به `86949a2` برگرداند.
+
+| بررسی | نتیجه |
+|---|---|
+| `git diff --check` و وضعیت تمیز | ✅ |
+| تست‌های هدفمند | ✅ ۲۱/۲۱ |
+| `flutter test test/core` | ✅ ۷۹۳/۷۹۳ |
+| `flutter test` | ✅ ۱۵۷۹/۱۵۷۹ |
+| `flutter analyze lib test` | ✅ `No issues found!` |
+| بازپخش پیش از اصلاح | ✅ تست طول credential و تست state کهنه شکست خوردند؛ state کهنه یک POST موفق داد |
+| بررسی پیام `SessionManager` | ✅ `badCredentials`، یک تلاش، بدون sleep |
+
+**نتیجه: PASS.** هیچ یافتهٔ BLOCKER یا MAJOR وجود نداشت. پنج مورد MINOR مطرح شد و همه در ادامهٔ همین فاز پوشش داده شدند:
+
+1. تست مرز UTF-8 و شاخهٔ نام کاربری اضافه شد.
+2. تست رگرسیون نگاشت `SessionManager` به `badCredentials` اضافه شد.
+3. یادداشت «اعداد فاز ۱» به گزارش ۶۲ اضافه شد تا اعداد ۱۵۷۴/۷۹۳ با اعداد نهایی فاز ۱٫۵ اشتباه نشوند.
+4. ادعای «عدم امکان plaintext در state کهنه» با توضیح دقیق‌تر جایگزین شد.
+5. وضعیت این گزارش صریح شد: کد/آزمون کامل، انتشار hotfix باقی.
+
+پس از این تغییرات تست‌محور، اجرای نهایی همین گزارش ۵۸/۵۸ هدفمند، ۷۹۴/۷۹۴ در `test/core` و ۱۵۸۲/۱۵۸۲ در کل تست‌ها را نشان داد؛ رفتار production تغییر نکرد.
+
+### محدودیت‌های داوری
+
+- ورود زنده বা درخواست شبکه انجام نشد؛ پذیرش بدنهٔ رمزشده متکی بر شاهد زندهٔ فاز ۱ است.
+- بازپخش پیش از اصلاح در یک کپی موقت انجام و حذف شد؛ درخت اصلی دست‌نخورده ماند.
+- اجراها فقط روی Windows بودند، نه Android/iOS/web.
