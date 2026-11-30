@@ -631,7 +631,7 @@ flutter test
 - [x] fixture تراکنش ۷ ستونی اضافه شد.
 - [x] خروج بدون `hfLogoutSSO` تست شد.
 - [x] CHANGELOG/version/version.json به‌روز شد.
-- [ ] build و release انجام شد.
+- [x] build و release انجام شد (`v3.0.0`، run `46428831122`، هر پنج asset + `sha256sums.txt`).
 - [ ] smoke test نصب تازه سبز شد.
 
 ---
