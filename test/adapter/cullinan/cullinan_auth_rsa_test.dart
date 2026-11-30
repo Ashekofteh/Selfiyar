@@ -399,4 +399,102 @@ void main() {
       },
     );
   });
+
+  group('Phase 1.5 boundaries', () {
+    final publicPemB = fixturePem('portal_rsa_test_public_2.pem');
+    final privateB = privateKeyFromPkcs1Pem(
+      fixturePem('portal_rsa_test_private_2.pem'),
+    );
+
+    test(
+      'a credential too long for the RSA block fails clearly before the POST',
+      () async {
+        final portal = _Portal(pages: [_loginPage(publicKey: publicPem)]);
+        final auth = _auth(portal);
+        final challenge = await auth.beginLogin('student1');
+        final tooLong = List.filled(246, 'a').join();
+
+        await expectLater(
+          auth.completeLogin(
+            username: 'student1',
+            password: tooLong,
+            challenge: LoginChallengeResponse(
+              '1234',
+              sessionId: challenge!.sessionId,
+            ),
+          ),
+          throwsA(
+            isA<LoginRejectedException>().having(
+              (e) => e.message,
+              'message',
+              'طول نام کاربری یا گذرواژه برای ورود امن بیش از حد مجاز است.',
+            ),
+          ),
+        );
+
+        expect(portal.posts, 0);
+      },
+    );
+
+    test(
+      'a second beginLogin uses the new page and supersedes the old one',
+      () async {
+        final portal = _Portal(
+          pages: [
+            _loginPage(publicKey: publicPem, viewState: 'VSTATE-OLD'),
+            _loginPage(publicKey: publicPemB, viewState: 'VSTATE-NEW'),
+          ],
+        );
+        final auth = _auth(portal);
+
+        await auth.beginLogin('student1');
+        final second = await auth.beginLogin('student1');
+        await auth.completeLogin(
+          username: 'student1',
+          password: 'secret-pass',
+          challenge: LoginChallengeResponse(
+            '2222',
+            sessionId: second!.sessionId,
+          ),
+        );
+
+        final body = portal.lastPostBody;
+        expect(body['__VIEWSTATE'], 'VSTATE-NEW');
+        expect(decryptPkcs1(body['txtUsername']!, privateB), 'student1');
+        expect(body['txtCaptcha'], '2222');
+        expect(portal.posts, 1);
+      },
+    );
+
+    test(
+      'a failed second beginLogin clears the old pending page',
+      () async {
+        final portal = _Portal(
+          pages: [
+            _loginPage(publicKey: publicPem, viewState: 'VSTATE-OLD'),
+            _loginPage(publicKey: '', viewState: 'VSTATE-NEW'),
+          ],
+        );
+        final auth = _auth(portal);
+
+        await auth.beginLogin('student1');
+        await expectLater(
+          auth.beginLogin('student1'),
+          throwsA(isA<PortalUnreachableException>()),
+        );
+
+        await expectLater(
+          auth.completeLogin(username: 'student1', password: 'secret-pass'),
+          throwsA(
+            isA<PortalUnreachableException>().having(
+              (e) => e.message,
+              'message',
+              'نشست ورود پیدا نشد. دوباره تلاش کنید.',
+            ),
+          ),
+        );
+        expect(portal.posts, 0);
+      },
+    );
+  });
 }

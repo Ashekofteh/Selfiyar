@@ -23,6 +23,12 @@ class CullinanAuth extends CullinanArea {
 
   Future<LoginChallenge?> beginLogin(String username) async {
     final accountId = username;
+
+    // A new attempt supersedes the page state from the previous one. Clearing
+    // it first means a failed beginLogin cannot leave a stale challenge that a
+    // later completeLogin might submit with the wrong key or viewstate.
+    _pendingLogins.remove(accountId);
+
     final response = await transport.get(accountId, CullinanPaths.login);
 
     // The portal rotates its public key on every render of the login page, so
@@ -130,6 +136,15 @@ class CullinanAuth extends CullinanArea {
       if (key == null) {
         throw const PortalUnreachableException(
           'کلید امنیتی ورود از سامانه دریافت نشد. دوباره تلاش کنید.',
+        );
+      }
+      if (!key.canEncrypt(username) || !key.canEncrypt(password)) {
+        // The portal's credentials are far below this limit in practice, but a
+        // pasted password can exceed the RSA block. Report it as a credential
+        // problem with a clear message instead of a generic network error, and
+        // never fall back to plaintext.
+        throw const LoginRejectedException(
+          'طول نام کاربری یا گذرواژه برای ورود امن بیش از حد مجاز است.',
         );
       }
       body['txtUsername'] = key.encrypt(username);

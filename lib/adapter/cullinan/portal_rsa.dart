@@ -62,11 +62,28 @@ class PortalRsaKey {
   /// The key's modulus size in bytes, which is also the ciphertext size.
   int get modulusBytes => (_modulus.bitLength + 7) ~/ 8;
 
+  /// The largest UTF-8 plaintext this key can encrypt with PKCS#1 v1.5.
+  ///
+  /// The encoded block needs 11 bytes of overhead: a type byte, at least eight
+  /// non-zero padding bytes, and a zero separator.
+  int get maxPlaintextBytes => modulusBytes - 11;
+
+  /// Whether [value] fits in one PKCS#1 v1.5 block for this key.
+  bool canEncrypt(String value) =>
+      utf8.encode(value).length <= maxPlaintextBytes;
+
   /// Encrypts [value] the way the portal's JSEncrypt does: PKCS#1 v1.5.
   ///
   /// Returns standard base64. The transport form-encodes it, so `+`, `/` and
   /// `=` survive the POST body.
+  ///
+  /// Throws [ArgumentError] when [value] does not fit the key. Callers that
+  /// show a user-facing message should check [canEncrypt] first; the error
+  /// deliberately does not include the value.
   String encrypt(String value) {
+    if (!canEncrypt(value)) {
+      throw ArgumentError('the value does not fit in one RSA block');
+    }
     final engine = PKCS1Encoding(RSAEngine())
       ..init(true, PublicKeyParameter<RSAPublicKey>(_publicKey));
     final cipher = engine.process(Uint8List.fromList(utf8.encode(value)));

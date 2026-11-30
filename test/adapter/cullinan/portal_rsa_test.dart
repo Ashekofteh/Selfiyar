@@ -124,4 +124,24 @@ void main() {
       expect(utf8.decode(raw.sublist(separator + 1)), sample);
     });
   });
+
+  group('PortalRsaKey block limits', () {
+    test('reports the PKCS#1 v1.5 plaintext capacity', () {
+      final key = PortalRsaKey.fromPem(publicPem);
+      final max = List.filled(key.maxPlaintextBytes, 'a').join();
+
+      expect(key.modulusBytes, 256);
+      expect(key.maxPlaintextBytes, 245);
+      expect(key.canEncrypt(max), isTrue);
+      expect(key.canEncrypt('${max}a'), isFalse);
+    });
+
+    test('encrypts the maximum block and rejects one more byte', () {
+      final key = PortalRsaKey.fromPem(publicPem);
+      final max = List.filled(key.maxPlaintextBytes, 'a').join();
+
+      expect(decryptPkcs1(key.encrypt(max), privateKey), max);
+      expect(() => key.encrypt('${max}a'), throwsArgumentError);
+    });
+  });
 }
