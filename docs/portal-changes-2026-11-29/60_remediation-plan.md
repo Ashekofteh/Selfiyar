@@ -632,7 +632,7 @@ flutter test
 - [x] خروج بدون `hfLogoutSSO` تست شد.
 - [x] CHANGELOG/version/version.json به‌روز شد.
 - [x] build و release انجام شد (`v3.0.0`، run `46428831122`، هر پنج asset + `sha256sums.txt`).
-- [ ] smoke test نصب تازه سبز شد.
+- [x] smoke test نصب تازه سبز شد (Android و Windows؛ جزئیات در گزارش فاز ۴، بخش ۵.۱).
 
 ---
 
