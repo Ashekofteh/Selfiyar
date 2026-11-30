@@ -136,7 +136,7 @@
 | ورود خودکار | ✅ `SessionManager.ensureSession` → `SessionReady(wasReused=false)`؛ ۳ کوکی |
 | بدنهٔ POST | ✅ `txtUsername`/`txtPassword` هر دو base64 ۲۵۶ بایتی؛ هیچ‌کدام برابر plaintext نبود |
 | `Reservation.aspx` | ✅ `client.refresh` موفق |
-| restart | ✅ transport و client تازه، session از store بازیابی شد؛ `wasReused=true` و refresh موفق |
+| restart | ✅ `PlatformSessionStore` JSON round-trip با manager و transport تازه؛ `wasReused=true` و refresh موفق |
 | گذرواژهٔ اشتباه | ✅ `badCredentials` با پیام خود پورتال «نام کاربری یا کلمه عبور اشتباه است»؛ نه crash و نه «کلید نامعتبر» |
 | کپچای خودکار | ✅ solver تصویر واقعی را حل کرد و ورود کامل شد |
 | کپچای دستی | ✅ `SessionNeedsCaptcha` → `loginWithCaptcha` با چهار رقم خوانده‌شده توسط کاربر → ورود موفق و `Reservation.aspx` |
