@@ -129,6 +129,7 @@ void main() {
       );
 
       expect(refused.failure, TopUpFailure.amountOutOfRange);
+      expect(refused.message, contains('۱٬۵۰۰٬۰۰۰'));
       expect(portal.topUpRequestedAmountRial, isNull);
     });
 

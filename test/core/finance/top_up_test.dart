@@ -39,6 +39,10 @@ void main() {
       expect(const TopUpAmount(50000).problem, isNotNull);
       expect(const TopUpAmount(50000).problem, contains('کمترین'));
       expect(const TopUpAmount(16000000).problem, contains('۱٬۵۰۰٬۰۰۰'));
+      expect(
+        const TopUpAmount(15000001).problem,
+        'بیشترین مبلغ افزایش اعتبار ۱٬۵۰۰٬۰۰۰ تومان است.',
+      );
       expect(const TopUpAmount(150000).problem, isNull);
     });
 
