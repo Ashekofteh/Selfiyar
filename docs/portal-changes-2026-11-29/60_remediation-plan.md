@@ -508,6 +508,7 @@ flutter test
   - **Fixed:** سقف شارژ ۱۵٬۰۰۰٬۰۰۰ ریال و پیام بازه.
   - **Fixed:** شناسایی درگاه سکاد.
 - به‌روزرسانی `pubspec.yaml` (`2.0.9+32` برای hotfix، `2.1.0+33` برای minor).
+  > **تصمیم اجرایی (۱۴۰۵/۰۹/۰۹ — 2026-11-30):** hotfix A منتشر نشد و هر دو قطار در یک انتشار ادغام شدند. با تأیید کاربر، شمارهٔ نسخه به **`3.0.0+33`** و تگ به **`v3.0.0`** تغییر کرد (تغییر ساختاری ورود RSA). جزئیات در [`66_phase4_report.md`](66_phase4_report.md).
 - به‌روزرسانی `version.json` (version، build_number، release_title، release_notes، published_at، release_url، assets).
 - به‌روزرسانی `docs/portal-reference.md` با نتیجهٔ نهایی فاز ۲B.
 

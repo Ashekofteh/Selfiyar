@@ -7,7 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [2.1.0] - 2026-11-30
+## [3.0.0] - 2026-11-30
+
+### Changed
+- **Major version bump:** the portal moved login to RSA and 2.x clients can no longer sign in, so this release is versioned 3.0.0 instead of the planned 2.1.0 minor. The unreleased 2.0.9 hotfix is folded into this single release.
 
 ### Fixed
 - **Login to portal 8.11.2.0:** `txtUsername` and `txtPassword` are now encrypted with RSA PKCS#1 v1.5 when the portal advertises `loginSecurtxt=True`. The legacy plaintext path is preserved when `loginSecurtxt=False`, missing or invalid keys produce clear Persian errors, and an unknown security flag never falls back to plaintext.
