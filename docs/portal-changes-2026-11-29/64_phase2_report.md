@@ -66,7 +66,7 @@ throw TopUpRejectedException(
 
 | فایل | تغییر |
 |---|---|
-| `test/core/finance/top_up_test.dart` | مرز جدید ۱۵٬۰۰۰٬۰۰۰/۱۵٬۰۰۰٬۰۰۱؛ پذیرش ۱۲۰٬۰۰۰ و رد ۱۱۹٬۹۰۰ (۱۱۹٬۹۹۹ حفظ شد)؛ assert پیام برای ۱۶٬۰۰۰٬۰۰۰؛ تست `rangeLabel`؛ دو تست سکاد |
+| `test/core/finance/top_up_test.dart` | مرز جدید ۱۵٬۰۰۰٬۰۰۰/۱۵٬۰۰۰٬۰۰۱؛ پذیرش ۱۲۰٬۰۰۰ و رد ۱۱۹٬۹۰۰ (۱۱۹٬۹۹۹ حفظ شد)؛ assert پیام برای ۱۵٬۰۰۰٬۰۰۱ و ۱۶٬۰۰۰٬۰۰۰؛ تست `rangeLabel`؛ دو تست سکاد |
 | `test/platform/top_up_service_test.dart` | `6000000` → `16000000`؛ تست تازه برای شروع موفق ۱۵٬۰۰۰٬۰۰۰ و رد ۱۵٬۰۰۰٬۰۰۱ پیش از هر درخواست |
 | `test/adapter/cullinan/top_up_write_path_test.dart` | پیام `TopUpRejectedException` باید هم `۱٬۵۰۰٬۰۰۰` و هم `۱۲٬۰۰۰` را داشته باشد؛ assert نبود POST پرداخت حفظ شد |
 
@@ -85,11 +85,11 @@ throw TopUpRejectedException(
 
 1. `the portal accepts 15,000,000 Rial and refuses more` — مرز بالای جدید.
 2. `the portal accepts 120,000 Rial and refuses less` — ۱۱۹٬۹۰۰ و ۱۱۹٬۹۹۹ رد، ۱۲۰٬۰۰۰ پذیرفته.
-3. `a refused amount says what is wrong, in Persian` — پیام ۱۶٬۰۰۰٬۰۰۰ شامل `۱٬۵۰۰٬۰۰۰`.
+3. `a refused amount says what is wrong, in Persian` — پیام ۱۵٬۰۰۰٬۰۰۱ و ۱۶٬۰۰۰٬۰۰۰ شامل `۱٬۵۰۰٬۰۰۰`.
 4. `the accepted range is one sentence for user-facing errors` — برابری دقیق `rangeLabel`.
 5. `Sakad is chosen even when it is listed second` — عنوان «صندوق رفاه دانشجویان (سکاد)» بر درگاه اولِ ناشناخته ترجیح دارد.
 6. `Sakad is recognised by logo even when its title is empty` — لوگوی `../Images/Logo/Swf.jpg`.
-7. `the upper bound starts and the next Rial is refused` — سرویس ۱۵٬۰۰۰٬۰۰۰ را می‌فرستد و ۱۵٬۰۰۰٬۰۰۱ را پیش از درخواست رد می‌کند.
+7. `the upper bound starts and the next Rial is refused` — سرویس ۱۵٬۰۰۰٬۰۰۰ را می‌فرستد، ۱۵٬۰۰۰٬۰۰۱ را پیش از درخواست رد می‌کند و پیام فارسی بازه را برمی‌گرداند.
 8. `a refused amount is reported, not posted on` — پیام adapter هر دو سر بازه را دارد و هیچ POST پرداختی نمی‌رود.
 
 تست‌های سداد موجود (انتخاب با عنوان و لوگو) و تست «تک‌درگاه بدون تغییر برمی‌گردد» حفظ شده‌اند و سبزند.
