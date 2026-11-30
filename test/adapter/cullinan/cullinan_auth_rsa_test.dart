@@ -437,6 +437,36 @@ void main() {
     );
 
     test(
+      'a username too long for the RSA block fails clearly before the POST',
+      () async {
+        final portal = _Portal(pages: [_loginPage(publicKey: publicPem)]);
+        final auth = _auth(portal);
+        final tooLong = List.filled(246, 'u').join();
+        final challenge = await auth.beginLogin(tooLong);
+
+        await expectLater(
+          auth.completeLogin(
+            username: tooLong,
+            password: 'secret-pass',
+            challenge: LoginChallengeResponse(
+              '1234',
+              sessionId: challenge!.sessionId,
+            ),
+          ),
+          throwsA(
+            isA<LoginRejectedException>().having(
+              (e) => e.message,
+              'message',
+              'طول نام کاربری یا گذرواژه برای ورود امن بیش از حد مجاز است.',
+            ),
+          ),
+        );
+
+        expect(portal.posts, 0);
+      },
+    );
+
+    test(
       'a second beginLogin uses the new page and supersedes the old one',
       () async {
         final portal = _Portal(
@@ -466,35 +496,32 @@ void main() {
       },
     );
 
-    test(
-      'a failed second beginLogin clears the old pending page',
-      () async {
-        final portal = _Portal(
-          pages: [
-            _loginPage(publicKey: publicPem, viewState: 'VSTATE-OLD'),
-            _loginPage(publicKey: '', viewState: 'VSTATE-NEW'),
-          ],
-        );
-        final auth = _auth(portal);
+    test('a failed second beginLogin clears the old pending page', () async {
+      final portal = _Portal(
+        pages: [
+          _loginPage(publicKey: publicPem, viewState: 'VSTATE-OLD'),
+          _loginPage(publicKey: '', viewState: 'VSTATE-NEW'),
+        ],
+      );
+      final auth = _auth(portal);
 
-        await auth.beginLogin('student1');
-        await expectLater(
-          auth.beginLogin('student1'),
-          throwsA(isA<PortalUnreachableException>()),
-        );
+      await auth.beginLogin('student1');
+      await expectLater(
+        auth.beginLogin('student1'),
+        throwsA(isA<PortalUnreachableException>()),
+      );
 
-        await expectLater(
-          auth.completeLogin(username: 'student1', password: 'secret-pass'),
-          throwsA(
-            isA<PortalUnreachableException>().having(
-              (e) => e.message,
-              'message',
-              'نشست ورود پیدا نشد. دوباره تلاش کنید.',
-            ),
+      await expectLater(
+        auth.completeLogin(username: 'student1', password: 'secret-pass'),
+        throwsA(
+          isA<PortalUnreachableException>().having(
+            (e) => e.message,
+            'message',
+            'نشست ورود پیدا نشد. دوباره تلاش کنید.',
           ),
-        );
-        expect(portal.posts, 0);
-      },
-    );
+        ),
+      );
+      expect(portal.posts, 0);
+    });
   });
 }

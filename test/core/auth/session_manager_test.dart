@@ -471,6 +471,37 @@ void main() {
       );
     });
 
+    test(
+      'an over-long RSA credential -> badCredentials with a clear reason',
+      () async {
+        client.completeLoginExceptions.add(
+          const LoginRejectedException(
+            'طول نام کاربری یا گذرواژه برای ورود امن بیش از حد مجاز است.',
+          ),
+        );
+        await store.writeCredentials(
+          'a1',
+          const Credentials(studentId: 'x', password: 'pw'),
+        );
+
+        final manager = buildManager(
+          client: client,
+          store: store,
+          solver: solver,
+        );
+        final result = await manager.ensureSession('a1');
+
+        final unavailable = result as SessionUnavailable;
+        expect(unavailable.cause, SessionFailureCause.badCredentials);
+        expect(unavailable.reason, contains('بیش از حد مجاز'));
+        expect(
+          client.completeLoginCount,
+          1,
+          reason: 'a credential-length refusal is not a transient error',
+        );
+      },
+    );
+
     test('SQL Server deadlock automatically retries and succeeds if transient', () async {
       const deadlockMsg =
           'Transaction (Process ID 2879) was deadlocked on lock | communication buffer resources with another process and has been chosen as the deadlock victim. Rerun the transaction.';

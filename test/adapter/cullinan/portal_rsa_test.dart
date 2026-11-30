@@ -143,5 +143,18 @@ void main() {
       expect(decryptPkcs1(key.encrypt(max), privateKey), max);
       expect(() => key.encrypt('${max}a'), throwsArgumentError);
     });
+
+    test('counts UTF-8 bytes, not characters', () {
+      final key = PortalRsaKey.fromPem(publicPem);
+      // U+067E is two bytes in UTF-8.
+      final fits = List.filled(122, 'پ').join();
+      final tooLong = List.filled(123, 'پ').join();
+
+      expect(utf8.encode(fits).length, 244);
+      expect(utf8.encode(tooLong).length, 246);
+      expect(key.canEncrypt(fits), isTrue);
+      expect(key.canEncrypt(tooLong), isFalse);
+      expect(() => key.encrypt(tooLong), throwsArgumentError);
+    });
   });
 }
