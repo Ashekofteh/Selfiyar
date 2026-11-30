@@ -95,11 +95,40 @@ void main() {
 
       final outcome = await service.begin(
         accountId: accountId,
-        amountRial: 6000000,
+        amountRial: 16000000,
         bank: bank,
       );
 
       expect(outcome.failure, TopUpFailure.amountOutOfRange);
+      expect(portal.topUpRequestedAmountRial, isNull);
+    });
+
+    test('the upper bound starts and the next Rial is refused', () async {
+      // 15,000,000 was accepted live on 8.11.2.0; 15,000,001 was refused.
+      // The service must mirror that boundary before sending anything.
+      final portal = _FailingTopUpPortal();
+      final service = TopUpService(
+        client: portal,
+        sessions: managerWith(portal),
+      );
+
+      final accepted = await service.begin(
+        accountId: accountId,
+        amountRial: 15000000,
+        bank: bank,
+      );
+
+      expect(accepted.succeeded, isTrue);
+      expect(portal.topUpRequestedAmountRial, 15000000);
+
+      portal.topUpRequestedAmountRial = null;
+      final refused = await service.begin(
+        accountId: accountId,
+        amountRial: 15000001,
+        bank: bank,
+      );
+
+      expect(refused.failure, TopUpFailure.amountOutOfRange);
       expect(portal.topUpRequestedAmountRial, isNull);
     });
 

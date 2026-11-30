@@ -139,8 +139,8 @@ class CullinanTopUp extends CullinanArea {
     // the only signal, and it is checked here rather than left to the
     // student to discover.
     if (!confirmation.body.contains(_TopUpFields.pay)) {
-      throw const TopUpRejectedException(
-        'این مبلغ پذیرفته نشد. کمترین ۱۲٬۰۰۰ و بیشترین ۵۰۰٬۰۰۰ تومان است.',
+      throw TopUpRejectedException(
+        'این مبلغ پذیرفته نشد. ${TopUpAmount.rangeLabel} است.',
       );
     }
 

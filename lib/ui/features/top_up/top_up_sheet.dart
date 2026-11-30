@@ -9,7 +9,7 @@
 ///
 /// ## Why the amount is validated here
 ///
-/// The portal accepts a top-up between 120,000 and 5,000,000 Rial, and
+/// The portal accepts a top-up between 120,000 and 15,000,000 Rial, and
 /// **refuses anything outside that range silently** — it re-renders the
 /// amount form with no message at all (F56). So the sheet is the only place
 /// the student can be told what is wrong, and it is checked on every

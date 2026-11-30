@@ -5,7 +5,7 @@
 /// A top-up spends the student's **own money**, and the portal's own rules
 /// are unforgiving in a way that has to be handled before the request:
 ///
-///   * the amount is refused **silently** outside 120,000–5,000,000 Rial
+///   * the amount is refused **silently** outside 120,000–15,000,000 Rial
 ///     (F56), so the app checks the bounds itself;
 ///   * one of the two banks the portal lists is **not configured** and errors
 ///     (F57), so the app does not offer it;

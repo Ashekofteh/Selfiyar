@@ -3,12 +3,13 @@
 ///
 /// ## Why the amount bounds live here
 ///
-/// The portal accepts a top-up between **120,000 and 5,000,000 Rial**, and
+/// The portal accepts a top-up between **120,000 and 15,000,000 Rial**, and
 /// refuses anything outside that range **silently** — it re-renders the
-/// amount form with no message at all (F56). So the app cannot learn the
-/// bounds by asking the portal; it has to know them, and it has to check
-/// them *before* the request, or the student gets a button that does
-/// nothing.
+/// amount form with no message at all (F56). The range was confirmed live on
+/// 1405/09/08 (2026-11-29) against portal 8.11.2.0; the old 8.10.27.1 cap was
+/// 5,000,000. So the app cannot learn the bounds by asking the portal; it has
+/// to know them, and it has to check them *before* the request, or the
+/// student gets a button that does nothing.
 ///
 /// The bounds are a rule about the portal's business, not about the UI, so
 /// they belong in the core — which is where the architecture test
@@ -28,7 +29,7 @@ library;
 const int minTopUpRial = 120000;
 
 /// The largest top-up the portal accepts, in Rial.
-const int maxTopUpRial = 5000000;
+const int maxTopUpRial = 15000000;
 
 /// A bank gateway the top-up can be paid through.
 ///
@@ -102,6 +103,10 @@ class TopUpAmount {
 
   /// Whether the portal will accept this amount.
   bool get isValid => rial >= minTopUpRial && rial <= maxTopUpRial;
+
+  /// The accepted range, in Toman, as one sentence for user-facing errors.
+  static String get rangeLabel =>
+      'کمترین ${_toman(minTopUpRial)} و بیشترین ${_toman(maxTopUpRial)} تومان';
 
   /// Why the amount is refused, in Persian, or null when it is accepted.
   ///
@@ -286,11 +291,16 @@ List<TopUpBank> workingTopUpBanks(List<TopUpBank> banks) {
 
 /// The gateway keywords the app trusts, most preferred first.
 ///
-/// Sadad is the only gateway the portal's own confirmation page proved works
-/// (F57). Other gateways (such as Mellat) trigger unhandled server null
-/// reference exceptions. Matching is case-insensitive and covers both the
-/// Persian title and the logo filename (`Sadad.png`).
+/// «صندوق رفاه دانشجویان (سکاد)» with the `Swf.jpg` logo is the gateway the
+/// 8.11.2.0 page has proven configured (F57). Sadad remains as a fallback for
+/// older portal pages; other gateways (such as Mellat) trigger unhandled
+/// server null reference exceptions. Matching stays case-insensitive and
+/// covers both the Persian title and the logo filename (`Swf.jpg`,
+/// `Sadad.png`).
 const List<String> _stableGatewayKeywords = [
+  'سکاد',
+  'sakad',
+  'swf.jpg',
   'سداد',
   'sadad',
 ];
@@ -298,7 +308,7 @@ const List<String> _stableGatewayKeywords = [
 /// Whether [bank] names the gateway [keyword].
 ///
 /// The portal sometimes renders the title empty (F57), so the logo path is
-/// checked as well: `NewMelli.jpg` / `Sadad.png` are what the page actually
+/// checked as well: `Swf.jpg` / `Sadad.png` are what the page actually
 /// carries when the label is missing.
 bool _namesGateway(TopUpBank bank, String keyword) {
   final name = bank.name.toLowerCase();

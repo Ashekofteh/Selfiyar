@@ -292,7 +292,13 @@ void main() {
 
       await expectLater(
         client.beginTopUp(session, 50000, page.banks.first),
-        throwsA(isA<TopUpRejectedException>()),
+        throwsA(
+          isA<TopUpRejectedException>().having(
+            (error) => error.message,
+            'message',
+            allOf(contains('۱٬۵۰۰٬۰۰۰'), contains('۱۲٬۰۰۰')),
+          ),
+        ),
       );
 
       // And the pay post was never sent — the portal would have answered
