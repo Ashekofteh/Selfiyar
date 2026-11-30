@@ -629,7 +629,7 @@ flutter test
 - [x] fixture ردیف سکاد اضافه شد.
 - [x] fixture تراکنش ۷ ستونی اضافه شد.
 - [x] خروج بدون `hfLogoutSSO` تست شد.
-- [ ] CHANGELOG/version/version.json به‌روز شد.
+- [x] CHANGELOG/version/version.json به‌روز شد.
 - [ ] build و release انجام شد.
 - [ ] smoke test نصب تازه سبز شد.
 

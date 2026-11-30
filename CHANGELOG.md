@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.1.0] - 2026-11-30
+
+### Fixed
+- **Login to portal 8.11.2.0:** `txtUsername` and `txtPassword` are now encrypted with RSA PKCS#1 v1.5 when the portal advertises `loginSecurtxt=True`. The legacy plaintext path is preserved when `loginSecurtxt=False`, missing or invalid keys produce clear Persian errors, and an unknown security flag never falls back to plaintext.
+- **Top-up upper bound:** the cap is raised from 5,000,000 to 15,000,000 Rial, and the refusal message is derived from the shared range constants instead of a hardcoded amount.
+- **Sakad gateway:** the portal's «صندوق رفاه دانشجویان (سکاد)» gateway is detected by title and logo before Sadad, which stays as a fallback for older portal pages.
+
+### Tests
+- Regression fixtures lock Sakad `charged` rows, 7-column transactions with `imgDetail_N` sub-grids, and logout without `hfLogoutSSO`.
+
 ## [1.0.0] - 2026-11-01
 
 ### Added

@@ -1,15 +1,15 @@
 {
-  "version": "2.0.8",
-  "build_number": 31,
-  "release_title": "سِلفیار نسخه ۲.۰.۸ رسمی (v2.0.8 - Zero-Redundancy Batch Booking)",
-  "release_notes": "رزرو گروهی فوق‌سریع با حذف کامل درخواست‌های تکراری: تجمیع چند روز از یک وعده در یک ذخیره واحد، استفاده مجدد از فرم و ViewState میان وعده‌ها، اعتبارسنجی اتمیک موجودی روی همان صفحه رزرو پیش از نخستین نوشتن، و حذف بازخوانی منوها پس از ثبت رزرو.",
-  "published_at": "2026-11-22T00:00:00Z",
-  "release_url": "https://github.com/Ashekofteh/Selfiyar/releases/tag/v2.0.8",
+  "version": "2.1.0",
+  "build_number": 33,
+  "release_title": "سِلفیار نسخه ۲.۱.۰ (v2.1.0 - Portal 8.11.2.0 Compatibility)",
+  "release_notes": "ورود امن به پورتال ۸.۱۱.۲.۰ با رمزنگاری RSA، افزایش سقف شارژ به ۱۵٬۰۰۰٬۰۰۰ ریال با پیام بازهٔ روشن، و شناسایی درگاه سکاد (صندوق رفاه دانشجویان). این نسخه برای پورتال ۸.۱۱.۲.۰ الزامی است؛ نسخه‌های قبلی نمی‌توانند وارد شوند.",
+  "published_at": "2026-11-30T00:00:00Z",
+  "release_url": "https://github.com/Ashekofteh/Selfiyar/releases/tag/v2.1.0",
   "assets": {
-    "android": "https://github.com/Ashekofteh/Selfiyar/releases/download/v2.0.8/selfiyar.apk",
-    "windows": "https://github.com/Ashekofteh/Selfiyar/releases/download/v2.0.8/selfiyar-windows-x64.zip",
-    "linux": "https://github.com/Ashekofteh/Selfiyar/releases/download/v2.0.8/selfiyar-linux-x64.tar.gz",
-    "macos": "https://github.com/Ashekofteh/Selfiyar/releases/download/v2.0.8/selfiyar-macos.zip",
-    "ios": "https://github.com/Ashekofteh/Selfiyar/releases/download/v2.0.8/selfiyar-ios.ipa"
+    "android": "https://github.com/Ashekofteh/Selfiyar/releases/download/v2.1.0/selfiyar.apk",
+    "windows": "https://github.com/Ashekofteh/Selfiyar/releases/download/v2.1.0/selfiyar-windows-x64.zip",
+    "linux": "https://github.com/Ashekofteh/Selfiyar/releases/download/v2.1.0/selfiyar-linux-x64.tar.gz",
+    "macos": "https://github.com/Ashekofteh/Selfiyar/releases/download/v2.1.0/selfiyar-macos.zip",
+    "ios": "https://github.com/Ashekofteh/Selfiyar/releases/download/v2.1.0/selfiyar-ios.ipa"
   }
 }
