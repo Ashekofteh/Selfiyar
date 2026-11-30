@@ -25,13 +25,13 @@ Widget wrap(Widget child) {
 void main() {
   const account1 = SavedAccount(
     id: 'acc1',
-    studentId: '401157013',
+    studentId: '400000001',
     alias: 'رضا شریفی',
   );
 
   const account2 = SavedAccount(
     id: 'acc2',
-    studentId: '401405035',
+    studentId: '400000002',
     alias: 'ابوالفضل شکفته',
   );
 
