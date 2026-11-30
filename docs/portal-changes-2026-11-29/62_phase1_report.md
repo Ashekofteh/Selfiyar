@@ -36,9 +36,11 @@
 | `test/fixtures/portal_rsa_test_private_2.pem` | **تازه** | جفت کلید دوم، فقط برای تست چرخش |
 | `test/fixtures/portal_rsa_test_public_2.pem` | **تازه** | جفت عمومی دوم، فقط برای تست چرخش |
 | `test/fixtures/README.md` | تغییر | مستندسازی جفت کلید دوم و دستور بازتولید |
+| `analysis_options.yaml` | تغییر | exclude کردن `scratch/**` از تحلیل تا `flutter analyze` کامل سبز شود |
+| `test/ui/features/hunt/hunt_screen_account_picker_test.dart` | تغییر | جایگزینی دو شناسهٔ دانشجویی واقعی با شناسه‌های ساختگی (فقط تست) |
 | `docs/portal-changes-2026-11-29/62_phase1_report.md` | **تازه** | همین گزارش |
 
-هیچ فایل نامرتبطی تغییر نکرد و `scratch/` (شواهد) commit نشد.
+`scratch/` (شواهد) commit نشد. `docs/portal-reference.md` بخشی از مستندات audit است، نه تغییر رفتار فاز ۱. تغییر `test/ui/...` فقط دادهٔ تست است و رفتار اپ را عوض نمی‌کند.
 
 ## ۳. پیاده‌سازی
 
@@ -221,5 +223,39 @@
 | ۲ | `feat(auth): encrypt login credentials when the portal asks` | اتصال `beginLogin`/`completeLogin` و تست قرارداد ورود |
 | ۳ | `docs(portal): add the Phase 1 report` | همین گزارش |
 | ۴ | `docs(portal): record the live Phase 1 acceptance` | پذیرش زنده، به‌روزرسانی وضعیت‌ها و exclude `scratch/**` |
+| ۵ | `test: replace real student ids in the account picker fixture` | جایگزینی شناسه‌های واقعی با شناسه‌های ساختگی (فقط تست) |
+| ۶ | `docs(portal): note the session-store round-trip in the live check` | شفاف‌سازی شاهد بازیابی نشست |
+| ۷ | `docs(portal): record the final Phase 1 test runs` | ثبت اجرای نهایی تست‌ها |
 
-SHAهای دقیق در پاسخ نهایی به کاربر گزارش شده‌اند. هیچ commitای push نشد.
+SHAهای دقیق در پاسخ نهایی به کاربر گزارش شده‌اند. هیچ commitای push نشد. این هفت commit همگی روی `fix/portal-8.11.2.0-login` و پس از `8a6bd66` هستند.
+
+## ۱۱. داوری مستقل — ۲۰۲۶-۱۱-۳۰
+
+یک ایجنت مستقل با مدل `opencode/deepseek-v4.1-flash-free` و بدون تکیه بر این گزارش، شاخه را از `dd4ada7` تا `e996729` بازبینی کرد. این داوری فقط خواندنی بود: هیچ فایل، تست یا commitی تغییر نکرد و هیچ درخواست زنده‌ای به پورتال زده نشد.
+
+| بررسی | نتیجه |
+|---|---|
+| `flutter analyze lib test` | ✅ exit 0، `No issues found!` (۱۵۷٫۶s) |
+| `flutter analyze` | ✅ exit 0، `No issues found!` (۲۲٫۹s) |
+| تست‌های `textareaValue` | ✅ ۷/۷ |
+| تست‌های `PortalRsaKey` | ✅ ۸/۸ |
+| تست‌های قرارداد ورود | ✅ ۸/۸ |
+| `flutter test test/core` | ✅ ۷۹۳/۷۹۳ |
+| `flutter test` | ✅ ۱۵۷۴/۱۵۷۴ |
+| `git diff --check` | ✅ بدون خروجی |
+| `git status --porcelain` | ✅ تمیز در شروع و پایان |
+
+**نتیجه: PASS.** هر هشت معیار پذیرش بخش ۴٫۴ تأیید شد؛ هیچ یافتهٔ BLOCKER یا MAJOR وجود ندارد. داور تأیید کرد که مسیر امن هیچ plaintextی نمی‌فرستد، خطای گذرواژهٔ اشتباه به `badCredentials` می‌رسد نه «کلید نامعتبر»، و هیچ کلید خصوصی/گذرواژه/ciphertextی در فایل‌های tracked یا logها نیست.
+
+### یافته‌های غیرمسدودکننده
+
+1. جدول فایل‌های تغییرکرده و جدول commitهای همین گزارش کامل نبودند؛ در همین commit اصلاح شدند.
+2. `PortalRsaKey.encrypt` برای گذرواژهٔ بزرگ‌تر از ظرفیت PKCS#1 v1.5 (۲۴۵ بایت با کلید ۲۰۴۸ بیتی) `ArgumentError` می‌دهد. `SessionManager` آن را می‌گیرد، ولی به‌جای پیام روشن طرح، `networkError` با پیام عمومی نشان می‌دهد. crash رخ نمی‌دهد و در عمل برای گذرواژهٔ پورتال غیرقابل‌وقوع است؛ مورد پیگیری آینده.
+3. `beginLogin` حالت `_pendingLogins[accountId]` قبلی را قبل از تلاش تازه پاک نمی‌کند. یک `beginLogin` ناموفق دوم می‌تواند state کهنه باقی بگذارد؛ چون pending قبلی فلگ/کلید امن خودش را دارد، باعث plaintext در حالت امن نمی‌شود و اثرش محدود است. مورد پیگیری آینده.
+
+### محدودیت‌های داوری
+
+- داور ورود زنده را دوباره اجرا نکرد (بدون credential و بدون درخواست شبکه)؛ شاهد `scratch/phase1_live/live_acceptance.log` و مسیر واقعی کد را بررسی کرد.
+- «restart» در شاهد زنده یک round-trip حافظه‌ای از `PlatformSessionStore` با manager/transport/client تازه است، نه restart فیزیکی دستگاه؛ مسیر تولیدی store و تست‌های platform-store سبزند.
+- تست‌ها و analyze فقط روی Windows اجرا شدند؛ Android/iOS/web اجرا نشد.
+- `flutter analyze` کامل به‌خاطر exclude شدن `scratch/**` سبز است؛ کد اپ جداگانه با `flutter analyze lib test` سبز است.
