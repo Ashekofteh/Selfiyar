@@ -12,6 +12,7 @@ import '../../core/meal/models.dart';
 import '../../core/portal/portal.dart';
 import '../../transport/html_parsing.dart';
 import 'cullinan_forms.dart';
+import 'portal_rsa.dart';
 
 /// The auth area of the portal: login, refresh, logout, and server time.
 class CullinanAuth extends CullinanArea {
@@ -23,6 +24,30 @@ class CullinanAuth extends CullinanArea {
   Future<LoginChallenge?> beginLogin(String username) async {
     final accountId = username;
     final response = await transport.get(accountId, CullinanPaths.login);
+
+    // The portal rotates its public key on every render of the login page, so
+    // the flag and the key are read from the same response as the viewstate.
+    // The key is parsed here, before the CAPTCHA is fetched, so a page without
+    // a usable key fails before the student is asked to read an image.
+    final secureLogin =
+        textareaValue(response.body, 'loginSecurtxt').toLowerCase() == 'true';
+
+    PortalRsaKey? publicKey;
+    if (secureLogin) {
+      final pem = textareaValue(response.body, 'publicKeytxt');
+      if (pem.isEmpty) {
+        throw const PortalUnreachableException(
+          'کلید امنیتی ورود از سامانه دریافت نشد. دوباره تلاش کنید.',
+        );
+      }
+      try {
+        publicKey = PortalRsaKey.fromPem(pem);
+      } catch (_) {
+        throw const PortalUnreachableException(
+          'کلید امنیتی ورود از سامانه معتبر نبود. دوباره تلاش کنید.',
+        );
+      }
+    }
 
     // The challenge must be fetched in the same session, immediately before the
     // POST: the session holds one challenge, so a second fetch would replace
@@ -50,6 +75,8 @@ class CullinanAuth extends CullinanArea {
         '__VIEWSTATEGENERATOR',
       ),
       sessionId: sessionId,
+      secureLogin: secureLogin,
+      publicKey: publicKey,
     );
 
     return LoginChallenge(
@@ -65,7 +92,14 @@ class CullinanAuth extends CullinanArea {
     LoginChallengeResponse? challenge,
   }) async {
     final accountId = username;
-    final pending = _pendingLogins.remove(accountId);
+    final pendingLogin = _pendingLogins.remove(accountId);
+    if (pendingLogin == null) {
+      // Without the page's state there is no way to tell whether the portal
+      // wants ciphertext or plaintext, and sending either is a guess.
+      throw const PortalUnreachableException(
+        'نشست ورود پیدا نشد. دوباره تلاش کنید.',
+      );
+    }
 
     // The answer must be posted in the session that holds the challenge.
     //
@@ -74,7 +108,7 @@ class CullinanAuth extends CullinanArea {
     // replaces the session the challenge lives in. So the session the answer
     // names is restored before the POST, and the answer is judged against the
     // challenge the student actually read.
-    final sessionId = challenge?.sessionId ?? pending?.sessionId;
+    final sessionId = challenge?.sessionId ?? pendingLogin.sessionId;
     if (sessionId != null) {
       transport.jars
           .jarFor(accountId)
@@ -84,15 +118,26 @@ class CullinanAuth extends CullinanArea {
     final body = <String, String>{
       // The viewstate must accompany the answer: it is what ties the POST to
       // the page and session the challenge was issued against.
-      '__VIEWSTATE': pending?.viewState ?? '',
-      '__VIEWSTATEGENERATOR': pending?.viewStateGenerator ?? '',
+      '__VIEWSTATE': pendingLogin.viewState,
+      '__VIEWSTATEGENERATOR': pendingLogin.viewStateGenerator,
       '__VIEWSTATEENCRYPTED': '',
       '__EVENTTARGET': '',
       '__EVENTARGUMENT': '',
-      'txtUsername': username,
-      'txtPassword': password,
       'btnLogin': 'ورود سمت سرور ',
     };
+    if (pendingLogin.secureLogin) {
+      final key = pendingLogin.publicKey;
+      if (key == null) {
+        throw const PortalUnreachableException(
+          'کلید امنیتی ورود از سامانه دریافت نشد. دوباره تلاش کنید.',
+        );
+      }
+      body['txtUsername'] = key.encrypt(username);
+      body['txtPassword'] = key.encrypt(password);
+    } else {
+      body['txtUsername'] = username;
+      body['txtPassword'] = password;
+    }
     if (challenge != null) body['txtCaptcha'] = challenge.answer;
 
     final response = await transport.post(
@@ -180,10 +225,18 @@ class _PendingLogin {
     required this.viewState,
     required this.viewStateGenerator,
     this.sessionId,
+    this.secureLogin = false,
+    this.publicKey,
   });
 
   final String viewState;
   final String viewStateGenerator;
+
+  /// Whether the login page asked for RSA-encrypted credentials.
+  final bool secureLogin;
+
+  /// The key parsed from the same page, when [secureLogin] is true.
+  final PortalRsaKey? publicKey;
 
   /// The session the challenge was fetched in.
   ///
