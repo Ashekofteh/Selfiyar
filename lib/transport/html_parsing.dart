@@ -177,6 +177,21 @@ String hiddenFieldValue(String html, String nameOrId) {
   return byName?.group(1) ?? '';
 }
 
+/// Extracts the text of a `<textarea>` by id or name.
+String textareaValue(String html, String nameOrId) {
+  final byId = RegExp(
+    '<textarea[^>]*id="${RegExp.escape(nameOrId)}"[^>]*>(.*?)</textarea>',
+    dotAll: true,
+  ).firstMatch(html);
+  if (byId != null) return byId.group(1)!.trim();
+
+  final byName = RegExp(
+    '<textarea[^>]*name="${RegExp.escape(nameOrId)}"[^>]*>(.*?)</textarea>',
+    dotAll: true,
+  ).firstMatch(html);
+  return byName?.group(1)?.trim() ?? '';
+}
+
 /// Extracts the text of a `<label>` by id.
 String? labelText(String html, String id) {
   final match = RegExp(
