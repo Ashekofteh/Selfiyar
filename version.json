@@ -1,15 +1,15 @@
 {
-  "version": "3.0.0",
-  "build_number": 33,
-  "release_title": "سِلفیار نسخه ۳.۰.۰ (v3.0.0 - Portal 8.11.2.0 Compatibility)",
-  "release_notes": "ورود امن به پورتال ۸.۱۱.۲.۰ با رمزنگاری RSA، افزایش سقف شارژ به ۱۵٬۰۰۰٬۰۰۰ ریال با پیام بازهٔ روشن، و شناسایی درگاه سکاد (صندوق رفاه دانشجویان). این نسخه برای پورتال ۸.۱۱.۲.۰ الزامی است؛ نسخه‌های قبلی نمی‌توانند وارد شوند. شمارهٔ نسخه به ۳.۰.۰ ارتقا یافت چون قرارداد ورود تغییر ساختاری کرده است.",
-  "published_at": "2026-11-30T00:00:00Z",
-  "release_url": "https://github.com/Ashekofteh/Selfiyar/releases/tag/v3.0.0",
+  "version": "3.0.1",
+  "build_number": 34,
+  "release_title": "سِلفیار نسخه ۳.۰.۱ (v3.0.1)",
+  "release_notes": "موجودی حساب پس از شکار موفق دیگر عقب نمی‌ماند: قیمت وعدهٔ خریداری‌شده بلافاصله از موجودی کسر می‌شود و سپس موجودی از پورتال خوانده می‌شود. باز کردن اپ از نوتیفیکیشن موفقیت هم موجودی را تازه می‌کند.",
+  "published_at": "2026-12-02T00:00:00Z",
+  "release_url": "https://github.com/Ashekofteh/Selfiyar/releases/tag/v3.0.1",
   "assets": {
-    "android": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.0/selfiyar.apk",
-    "windows": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.0/selfiyar-windows-x64.zip",
-    "linux": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.0/selfiyar-linux-x64.tar.gz",
-    "macos": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.0/selfiyar-macos.zip",
-    "ios": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.0/selfiyar-ios.ipa"
+    "android": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.1/selfiyar.apk",
+    "windows": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.1/selfiyar-windows-x64.zip",
+    "linux": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.1/selfiyar-linux-x64.tar.gz",
+    "macos": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.1/selfiyar-macos.zip",
+    "ios": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.1/selfiyar-ios.ipa"
   }
 }

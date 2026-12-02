@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.0.1] - 2026-12-02
+
+### Fixed
+- **Balance after a successful hunt:** the purchase is now debited immediately and the portal is re-read, and opening the app from the success notification refreshes it too, so the accounts, reservations and hunt screens no longer show the pre-hunt figure.
+
 ## [3.0.0] - 2026-11-30
 
 ### Changed
