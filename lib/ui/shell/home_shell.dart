@@ -781,6 +781,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         }
         unawaited(widget.state.reloadHuntConfig(account));
         unawaited(widget.state.reloadHuntSuccess(account));
+        // The notification is the student's first sight of a purchase that may
+        // have happened while the app was not in front of them, so the balance
+        // they see next to it must be the portal's, not the one from before
+        // the hunt.
+        unawaited(_fetchAccountBalance(account));
       } else {
         unawaited(widget.state.reloadHuntConfigs());
       }
@@ -4037,6 +4042,21 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         onPersistMealStore: () => widget.services.mealStore.persist(),
         onClaimedCallback: (listing, reservation) async {
           if (!mounted) return;
+          // The purchase has already been charged when the claim lands, so the
+          // balance on screen is stale by exactly its price. Subtract it right
+          // away — that keeps the figure honest even if the portal read below
+          // fails — and then read the portal back, which is the authority and
+          // also catches anything else that changed during the hunt.
+          final currentBalance = widget.state.balanceFor(accountId);
+          if (currentBalance != null) {
+            final next = currentBalance - listing.priceRial;
+            widget.state.setBalance(
+              accountId,
+              next > 0 ? next : 0,
+              fromPortal: false,
+            );
+          }
+          unawaited(_fetchAccountBalance(accountId));
           widget.state.reservations.mealsChanged();
           unawaited(_huntStatusSubs[accountId]?.cancel());
           _huntStatusSubs.remove(accountId);
