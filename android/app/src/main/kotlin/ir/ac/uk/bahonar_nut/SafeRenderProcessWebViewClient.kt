@@ -23,6 +23,31 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.annotation.RequiresApi
 
+private val ALLOWED_WEB_SCHEMES = setOf("http", "https", "about", "javascript")
+
+internal fun isBlockedNavigationScheme(url: String?): Boolean {
+    val trimmed = url?.trim() ?: return false
+    if (trimmed.isEmpty()) return false
+    val colonIndex = trimmed.indexOf(':')
+    if (colonIndex <= 0) return false
+    for (i in 0 until colonIndex) {
+        val c = trimmed[i]
+        if (i == 0) {
+            if (c !in 'a'..'z' && c !in 'A'..'Z') return false
+        } else {
+            val isSchemeChar = c in 'a'..'z' ||
+                c in 'A'..'Z' ||
+                c in '0'..'9' ||
+                c == '+' ||
+                c == '-' ||
+                c == '.'
+            if (!isSchemeChar) return false
+        }
+    }
+    val scheme = trimmed.substring(0, colonIndex).lowercase()
+    return scheme !in ALLOWED_WEB_SCHEMES
+}
+
 /**
  * Delegating [WebViewClient] that catches Chromium renderer exits on Android O+
  * so a transient WebView renderer crash does not terminate the entire app.
@@ -74,11 +99,20 @@ class SafeRenderProcessWebViewClient(
     override fun shouldOverrideUrlLoading(
         view: WebView?,
         request: WebResourceRequest?,
-    ): Boolean = delegate.shouldOverrideUrlLoading(view, request)
+    ): Boolean {
+        if (isBlockedNavigationScheme(request?.url?.toString())) {
+            return true
+        }
+        return delegate.shouldOverrideUrlLoading(view, request)
+    }
 
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-    override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean =
-        delegate.shouldOverrideUrlLoading(view, url)
+    override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+        if (isBlockedNavigationScheme(url)) {
+            return true
+        }
+        return delegate.shouldOverrideUrlLoading(view, url)
+    }
 
     override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
         delegate.doUpdateVisitedHistory(view, url, isReload)

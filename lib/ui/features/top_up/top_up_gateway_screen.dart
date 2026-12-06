@@ -286,16 +286,6 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
             unawaited(_injectGatewayScript());
             _onPageFinished(url);
           },
-          onNavigationRequest: (request) {
-            final uri = Uri.tryParse(request.url);
-            if (uri != null &&
-                uri.hasScheme &&
-                uri.scheme != 'http' &&
-                uri.scheme != 'https') {
-              return NavigationDecision.prevent;
-            }
-            return _onNavigationRequest(request.url);
-          },
           onSslAuthError: (request) async {
             try {
               final platform = request.platform;
@@ -727,9 +717,15 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
       const terminalForm = document.querySelector('form[action*="shaparak" i]');
       if (terminalForm && !window.__sekaadSubmittedTerminalForm) {
         window.__sekaadSubmittedTerminalForm = true;
+        const delayMs = search.includes('autosubmit') ? 2500 : 300;
         setTimeout(() => {
-          try { terminalForm.submit(); } catch(e) {}
-        }, 300);
+          try {
+            const curHost = (window.location.hostname || '').toLowerCase();
+            if (curHost === 'sekaad.ir' || curHost.endsWith('.sekaad.ir')) {
+              terminalForm.submit();
+            }
+          } catch(e) {}
+        }, delayMs);
       }
       return true;
     }
@@ -1476,12 +1472,6 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
         }
       });
     }
-  }
-
-  NavigationDecision _onNavigationRequest(String url) {
-    _updateUrlTransitionState(url, isPageStart: false, isPageFinish: false);
-    // Crucial: ALWAYS allow navigation so the bank POST return to the portal is never aborted
-    return NavigationDecision.navigate;
   }
 
   void _checkUrl(String url) {
