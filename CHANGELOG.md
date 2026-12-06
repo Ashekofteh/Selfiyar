@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.0.2] - 2026-12-06
+
+### Fixed
+- **Bypass Sekaad intermediate UI during top-up:** automatically bridges `services.sekaad.ir` and `pay.sekaad.ir` entry and post-payment return steps behind an inline transition view so students go straight to the bank gateway and straight back into the app, and fixes the premature return fallback timer triggered by pre-navigation `onPageFinished` callbacks.
+- **Consecutive Android OTP autofill crash:** hardens WebView renderer-crash handling (`onRenderProcessGone`), generation-guarded SMS User Consent dispatch after `onPostResume()`, Autofill/IME cancellation before opening the consent dialog, sequential WebView controller initialization/teardown, and top-up flow re-entrancy guards so multiple back-to-back payments with OTP autofill succeed reliably.
+
 ## [3.0.1] - 2026-12-02
 
 ### Fixed

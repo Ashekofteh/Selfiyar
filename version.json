@@ -1,15 +1,15 @@
 {
-  "version": "3.0.1",
-  "build_number": 34,
-  "release_title": "سِلفیار نسخه ۳.۰.۱ (v3.0.1)",
-  "release_notes": "موجودی حساب پس از شکار موفق دیگر عقب نمی‌ماند: قیمت وعدهٔ خریداری‌شده بلافاصله از موجودی کسر می‌شود و سپس موجودی از پورتال خوانده می‌شود. باز کردن اپ از نوتیفیکیشن موفقیت هم موجودی را تازه می‌کند.",
-  "published_at": "2026-12-02T00:00:00Z",
-  "release_url": "https://github.com/Ashekofteh/Selfiyar/releases/tag/v3.0.1",
+  "version": "3.0.2",
+  "build_number": 35,
+  "release_title": "سِلفیار نسخه ۳.۰.۲ (v3.0.2)",
+  "release_notes": "درگاه واسط سکاد به‌صورت کامل و خودکار بدون نمایش صفحات میانی عبور داده می‌شود تا کاربر مستقیم وارد صفحه بانک شود و پس از پرداخت مستقیماً به برنامه برگردد؛ همچنین کرش اندروید هنگام دریافت خودکار رمز پویا در پرداخت‌های متوالی برطرف شد.",
+  "published_at": "2026-12-06T00:00:00Z",
+  "release_url": "https://github.com/Ashekofteh/Selfiyar/releases/tag/v3.0.2",
   "assets": {
-    "android": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.1/selfiyar.apk",
-    "windows": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.1/selfiyar-windows-x64.zip",
-    "linux": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.1/selfiyar-linux-x64.tar.gz",
-    "macos": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.1/selfiyar-macos.zip",
-    "ios": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.1/selfiyar-ios.ipa"
+    "android": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.2/selfiyar.apk",
+    "windows": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.2/selfiyar-windows-x64.zip",
+    "linux": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.2/selfiyar-linux-x64.tar.gz",
+    "macos": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.2/selfiyar-macos.zip",
+    "ios": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.2/selfiyar-ios.ipa"
   }
 }
