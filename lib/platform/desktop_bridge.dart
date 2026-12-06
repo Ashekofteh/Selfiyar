@@ -67,6 +67,15 @@ class DesktopPlatformBridge extends PlatformBridge {
   void onOtpSmsReceived(void Function(String message)? handler) {}
 
   @override
+  Future<bool> protectWebViewRenderer() async => false;
+
+  @override
+  Future<void> cleanupPaymentWebView() async {}
+
+  @override
+  void onWebViewRendererGone(void Function(bool didCrash)? handler) {}
+
+  @override
   Future<bool> hasNotificationPermission() async => true;
 
   @override

@@ -387,7 +387,16 @@ class PlatformChannel(
                     }
                 }
 
-                else -> result.notImplemented()
+                "protectWebViewRenderer" -> {
+                val activity = context as? MainActivity
+                result.success(activity != null && activity.protectAttachedWebViews() > 0)
+            }
+            "cleanupPaymentWebView" -> {
+                val activity = context as? MainActivity
+                activity?.cleanupPaymentWebViews()
+                result.success(null)
+            }
+            else -> result.notImplemented()
             }
         } catch (e: Exception) {
             result.error("PLATFORM_ERROR", e.message, null)

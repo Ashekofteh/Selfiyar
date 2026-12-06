@@ -7,6 +7,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.google.android.gms.auth.api.phone.SmsRetriever
@@ -21,8 +23,11 @@ class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
     private var notifier: ReminderNotifier? = null
     private var alarms: AlarmScheduler? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val smsConsentState = SmsConsentState()
+    private var activeDialogGeneration: Long = 0L
+    private var isActivityResumed = false
     private var isSmsReceiverRegistered = false
-    private var isConsentInFlight = false
 
     private val smsVerificationReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -34,7 +39,7 @@ class MainActivity : FlutterActivity() {
                 if (SmsRetriever.SMS_RETRIEVED_ACTION != intent.action) return
                 val extras = intent.extras
                 if (extras == null) {
-                    isConsentInFlight = false
+                    smsConsentState.onBroadcastTerminal()
                     unregisterSmsReceiver()
                     return
                 }
@@ -49,35 +54,54 @@ class MainActivity : FlutterActivity() {
                     CommonStatusCodes.SUCCESS -> {
                         val consentIntent =
                             extras.safeParcelable<Intent>(SmsRetriever.EXTRA_CONSENT_INTENT)
-                        if (consentIntent != null && !isFinishing && !isDestroyed) {
-                            // Unregister receiver immediately to prevent concurrent or duplicate broadcasts
-                            // (e.g. from prior consent requests or multiple Play Services listeners)
-                            // from re-triggering onReceive or attempting duplicate dialog launches.
+                        if (consentIntent == null || isFinishing || isDestroyed) {
+                            smsConsentState.onBroadcastTerminal()
                             unregisterSmsReceiver()
+                            return
+                        }
+                        val claimedGeneration = smsConsentState.tryClaimDialogLaunch()
+                        if (claimedGeneration == null) {
+                            unregisterSmsReceiver()
+                            return
+                        }
+                        // Unregister receiver immediately to prevent concurrent or duplicate broadcasts
+                        // (e.g. from prior consent requests or multiple Play Services listeners)
+                        // from re-triggering onReceive or attempting duplicate dialog launches.
+                        unregisterSmsReceiver()
+                        mainHandler.post {
+                            if (!smsConsentState.isCurrent(claimedGeneration) ||
+                                isFinishing ||
+                                isDestroyed
+                            ) {
+                                smsConsentState.onDialogLaunchFailed(claimedGeneration)
+                                return@post
+                            }
                             try {
+                                protectAttachedWebViews()
+                                WebViewGuard.cancelAutofillAndIme(this@MainActivity)
                                 val uriGrants = Intent.FLAG_GRANT_READ_URI_PERMISSION or
                                     Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                                 consentIntent.flags = consentIntent.flags and uriGrants.inv()
+                                activeDialogGeneration = claimedGeneration
                                 startActivityForResult(consentIntent, SMS_CONSENT_REQUEST)
-                            } catch (_: Throwable) {
-                                isConsentInFlight = false
+                            } catch (e: Throwable) {
+                                Log.w("MainActivity", "Failed to launch SMS consent dialog", e)
+                                activeDialogGeneration = 0L
+                                smsConsentState.onDialogLaunchFailed(claimedGeneration)
                             }
-                        } else {
-                            isConsentInFlight = false
-                            unregisterSmsReceiver()
                         }
                     }
                     CommonStatusCodes.TIMEOUT -> {
-                        isConsentInFlight = false
+                        smsConsentState.onBroadcastTerminal()
                         unregisterSmsReceiver()
                     }
                     else -> {
-                        isConsentInFlight = false
+                        smsConsentState.onBroadcastTerminal()
                         unregisterSmsReceiver()
                     }
                 }
             } catch (_: Throwable) {
-                isConsentInFlight = false
+                smsConsentState.onBroadcastTerminal()
                 unregisterSmsReceiver()
             }
         }
@@ -137,29 +161,65 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        isActivityResumed = true
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        isActivityResumed = true
+        schedulePendingOtpDispatch()
+    }
+
+    override fun onPause() {
+        isActivityResumed = false
+        super.onPause()
+    }
+
+    fun protectAttachedWebViews(): Int =
+        WebViewGuard.protectAttachedWebViews(window?.decorView) { didCrash ->
+            mainHandler.post {
+                if (!isFinishing && !isDestroyed) {
+                    try {
+                        channel?.invokeMethod("onWebViewRendererGone", didCrash)
+                    } catch (e: Exception) {
+                        Log.w("MainActivity", "Failed to dispatch onWebViewRendererGone", e)
+                    }
+                }
+            }
+        }
+
+    fun cleanupPaymentWebViews() {
+        WebViewGuard.cleanupPaymentWebViews(this)
+    }
+
+    private fun schedulePendingOtpDispatch() {
+        mainHandler.post {
+            if (!isActivityResumed || isFinishing || isDestroyed) {
+                return@post
+            }
+            val message = smsConsentState.consumePendingOtp() ?: return@post
+            try {
+                channel?.invokeMethod("onOtpSmsReceived", message)
+            } catch (e: Exception) {
+                Log.w("MainActivity", "Failed to dispatch onOtpSmsReceived", e)
+            }
+        }
+    }
+
     fun registerSmsReceiver(): Boolean {
         if (isSmsReceiverRegistered) return true
         val intentFilter = IntentFilter(SmsRetriever.SMS_RETRIEVED_ACTION)
         return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                ContextCompat.registerReceiver(
-                    this,
-                    smsVerificationReceiver,
-                    intentFilter,
-                    SmsRetriever.SEND_PERMISSION,
-                    null,
-                    ContextCompat.RECEIVER_EXPORTED,
-                )
-            } else {
-                ContextCompat.registerReceiver(
-                    this,
-                    smsVerificationReceiver,
-                    intentFilter,
-                    SmsRetriever.SEND_PERMISSION,
-                    null,
-                    0,
-                )
-            }
+            ContextCompat.registerReceiver(
+                this,
+                smsVerificationReceiver,
+                intentFilter,
+                SmsRetriever.SEND_PERMISSION,
+                null,
+                ContextCompat.RECEIVER_EXPORTED,
+            )
             isSmsReceiverRegistered = true
             true
         } catch (_: Throwable) {
@@ -177,7 +237,8 @@ class MainActivity : FlutterActivity() {
     }
 
     fun stopSmsUserConsent() {
-        isConsentInFlight = false
+        smsConsentState.stop()
+        activeDialogGeneration = 0L
         unregisterSmsReceiver()
     }
 
@@ -187,19 +248,25 @@ class MainActivity : FlutterActivity() {
         // MethodChannel.Result throws `IllegalStateException: Reply already submitted`
         // on the main thread and crashes the app, so every reply goes through a claim.
         val result = SingleReplyResult(rawResult)
-        if (isConsentInFlight) {
-            // An SMS User Consent dialog or listener is already active in Play Services;
-            // ensure the receiver is listening and reuse the existing session.
-            if (!registerSmsReceiver()) {
-                result.error("SMS_RETRIEVER_ERROR", "Failed to register SMS receiver", null)
+        val decision = smsConsentState.beginStart()
+        when (decision.action) {
+            SmsConsentState.StartAction.IGNORE_DIALOG_OPEN -> {
+                result.success(true)
                 return
             }
-            result.success(true)
-            return
+            SmsConsentState.StartAction.REUSE_ACTIVE -> {
+                if (!registerSmsReceiver()) {
+                    smsConsentState.onStartFailed(decision.generation)
+                    result.error("SMS_RETRIEVER_ERROR", "Failed to register SMS receiver", null)
+                    return
+                }
+                result.success(true)
+                return
+            }
+            SmsConsentState.StartAction.START_NEW -> Unit
         }
-        isConsentInFlight = true
         if (!registerSmsReceiver()) {
-            isConsentInFlight = false
+            smsConsentState.onStartFailed(decision.generation)
             result.error("SMS_RETRIEVER_ERROR", "Failed to register SMS receiver", null)
             return
         }
@@ -209,12 +276,12 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
                 .addOnFailureListener { e ->
-                    isConsentInFlight = false
+                    smsConsentState.onStartFailed(decision.generation)
                     unregisterSmsReceiver()
                     result.error("SMS_RETRIEVER_ERROR", e.message, null)
                 }
         } catch (e: Exception) {
-            isConsentInFlight = false
+            smsConsentState.onStartFailed(decision.generation)
             unregisterSmsReceiver()
             result.error("SMS_RETRIEVER_ERROR", e.message, null)
         }
@@ -223,32 +290,33 @@ class MainActivity : FlutterActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == SMS_CONSENT_REQUEST) {
-            isConsentInFlight = false
+            val dialogGen = activeDialogGeneration
+            activeDialogGeneration = 0L
             unregisterSmsReceiver()
-            try {
+            val message = try {
                 if (resultCode == Activity.RESULT_OK && data != null) {
                     // getStringExtra itself can throw for a malformed/hostile intent,
                     // so it stays inside its own guard as well.
-                    val message = try {
-                        data.getStringExtra(SmsRetriever.EXTRA_SMS_MESSAGE)
-                    } catch (_: Throwable) {
-                        null
-                    }
-                    if (message != null && !isFinishing && !isDestroyed) {
-                        try {
-                            channel?.invokeMethod("onOtpSmsReceived", message)
-                        } catch (e: Exception) {
-                            Log.w("MainActivity", "Failed to dispatch onOtpSmsReceived", e)
-                        }
-                    }
+                    data.getStringExtra(SmsRetriever.EXTRA_SMS_MESSAGE)
+                } else {
+                    null
                 }
-            } catch (_: Throwable) {}
+            } catch (_: Throwable) {
+                null
+            }
+            smsConsentState.onDialogResult(dialogGen, message)
+            if (isActivityResumed) {
+                schedulePendingOtpDispatch()
+            }
         }
     }
 
     override fun onDestroy() {
-        isConsentInFlight = false
+        isActivityResumed = false
+        smsConsentState.stop()
+        activeDialogGeneration = 0L
         unregisterSmsReceiver()
+        mainHandler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 

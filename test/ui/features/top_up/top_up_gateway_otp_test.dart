@@ -23,6 +23,9 @@ void main() {
     Future<bool> Function()? onStartSmsUserConsent,
     void Function(void Function(String message)? handler)? onListenOtpSms,
     Future<void> Function()? onStopSmsUserConsent,
+    Future<void> Function()? onCleanupPaymentWebView,
+    void Function(void Function(bool didCrash)? handler)?
+    onListenWebViewRendererGone,
     void Function()? onReturned,
   }) {
     return MaterialApp(
@@ -43,6 +46,8 @@ void main() {
         onStartSmsUserConsent: onStartSmsUserConsent,
         onListenOtpSms: onListenOtpSms,
         onStopSmsUserConsent: onStopSmsUserConsent,
+        onCleanupPaymentWebView: onCleanupPaymentWebView,
+        onListenWebViewRendererGone: onListenWebViewRendererGone,
         onReturned: onReturned,
       ),
     );
@@ -193,6 +198,56 @@ void main() {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
         expect(stopCount, equals(2));
+      },
+    );
+
+    testWidgets(
+      'registers and cleans up renderer-gone and payment cleanup across consecutive sessions',
+      (tester) async {
+        void Function(bool didCrash)? currentRendererCallback;
+        var cleanupCount = 0;
+
+        await tester.pumpWidget(
+          createTestWidget(
+            onCleanupPaymentWebView: () async {
+              cleanupCount++;
+            },
+            onListenWebViewRendererGone: (callback) {
+              currentRendererCallback = callback;
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final firstRendererCallback = currentRendererCallback;
+        expect(firstRendererCallback, isNotNull);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        expect(cleanupCount, equals(1));
+        expect(currentRendererCallback, isNull);
+        expect(() => firstRendererCallback!(true), returnsNormally);
+
+        await tester.pumpWidget(
+          createTestWidget(
+            onCleanupPaymentWebView: () async {
+              cleanupCount++;
+            },
+            onListenWebViewRendererGone: (callback) {
+              currentRendererCallback = callback;
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final secondRendererCallback = currentRendererCallback;
+        expect(secondRendererCallback, isNotNull);
+        expect(() => secondRendererCallback!(false), returnsNormally);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+        expect(cleanupCount, equals(2));
+        expect(currentRendererCallback, isNull);
       },
     );
   });

@@ -295,6 +295,35 @@ class PlatformBridge {
     _otpSmsHandler = handler;
   }
 
+  /// Wraps attached payment WebViews with renderer-gone protection on Android.
+  Future<bool> protectWebViewRenderer() async {
+    try {
+      final result = await _channel.invokeMethod<bool>('protectWebViewRenderer');
+      return result ?? false;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  /// Cleans up active payment WebView autofill/IME sessions on Android.
+  Future<void> cleanupPaymentWebView() async {
+    try {
+      await _channel.invokeMethod<void>('cleanupPaymentWebView');
+    } on PlatformException {
+      // Ignore cleanup errors on teardown.
+    } on MissingPluginException {
+      // Ignore cleanup errors on unsupported platforms.
+    }
+  }
+
+  /// Registers a handler invoked when an attached payment WebView's renderer dies.
+  void onWebViewRendererGone(void Function(bool didCrash)? handler) {
+    _installHandler();
+    _webViewRendererGoneHandler = handler;
+  }
+
   /// Invokes a platform method, surfacing any failure.
   ///
   /// A silent failure here is the worst kind: the app would appear to have
@@ -342,6 +371,7 @@ class PlatformBridge {
   void Function(String? payload)? _huntHandler;
   void Function()? _permissionHandler;
   void Function(String message)? _otpSmsHandler;
+  void Function(bool didCrash)? _webViewRendererGoneHandler;
   bool _handlerInstalled = false;
 
   /// Installs the channel's method handler, once.
@@ -369,6 +399,9 @@ class PlatformBridge {
         case 'otpSmsReceived':
           final msg = call.arguments as String?;
           if (msg != null) _otpSmsHandler?.call(msg);
+        case 'onWebViewRendererGone':
+          final didCrash = call.arguments as bool? ?? true;
+          _webViewRendererGoneHandler?.call(didCrash);
       }
       return null;
     });

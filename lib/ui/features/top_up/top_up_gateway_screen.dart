@@ -46,6 +46,57 @@ import '../../../core/finance/bank_card.dart';
 import '../../../core/auth/otp_extractor.dart';
 import '../../../core/shared/persian.dart';
 
+/// Returns true when [host] belongs to Sekaad's intermediary gateway domain.
+bool isSekaadGatewayHost(String host) {
+  final normalized = host.trim().toLowerCase();
+  return normalized == 'sekaad.ir' || normalized.endsWith('.sekaad.ir');
+}
+
+/// Returns true when [url] points to a Sekaad intermediary gateway page.
+bool isSekaadGatewayUrl(String url) {
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null || uri.host.isEmpty) return false;
+  return isSekaadGatewayHost(uri.host);
+}
+
+/// Returns true when [url] is a Sekaad post-bank callback or resume page.
+bool isSekaadReturnUrl(String url) {
+  if (!isSekaadGatewayUrl(url)) return false;
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null) return false;
+  final path = uri.path.toLowerCase();
+  return path.contains('/callback') || uri.queryParameters.containsKey('resume');
+}
+
+/// Returns true when [url] points back to the university portal callback/host.
+bool isPortalCallbackUrl(String url, {required String portalHost}) {
+  final uri = Uri.tryParse(url.trim());
+  if (uri == null) return false;
+  final host = uri.host.toLowerCase();
+  final normalizedPortalHost = portalHost.trim().toLowerCase();
+  final path = uri.path.toLowerCase();
+  return (normalizedPortalHost.isNotEmpty && host == normalizedPortalHost) ||
+      host.endsWith('.uk.ac.ir') ||
+      host == 'uk.ac.ir' ||
+      path.contains('epay_callback') ||
+      path.contains('myepay');
+}
+
+/// Returns true when [url] is a bank payment page rather than Sekaad or portal.
+bool isBankPaymentPageUrl(String url, {required String portalHost}) {
+  final trimmed = url.trim();
+  if (trimmed.isEmpty) return false;
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null) return false;
+  final scheme = uri.scheme.toLowerCase();
+  if (scheme != 'http' && scheme != 'https') return false;
+  final host = uri.host.toLowerCase();
+  if (host.isEmpty) return false;
+  if (isSekaadGatewayHost(host)) return false;
+  if (isPortalCallbackUrl(trimmed, portalHost: portalHost)) return false;
+  return true;
+}
+
 /// The screen that hosts the bank's payment page.
 class TopUpGatewayScreen extends StatefulWidget {
   const TopUpGatewayScreen({
@@ -64,6 +115,9 @@ class TopUpGatewayScreen extends StatefulWidget {
     this.onListenOtpSms,
     this.onStopSmsUserConsent,
     this.onSetWebViewCookies,
+    this.onProtectWebViewRenderer,
+    this.onCleanupPaymentWebView,
+    this.onListenWebViewRendererGone,
   });
 
   /// The bank's gateway URL, with the token the portal minted.
@@ -113,6 +167,16 @@ class TopUpGatewayScreen extends StatefulWidget {
   })?
   onSetWebViewCookies;
 
+  /// Wraps attached payment WebViews with native renderer-crash protection.
+  final Future<bool> Function()? onProtectWebViewRenderer;
+
+  /// Cleans up active payment WebView autofill/IME sessions on teardown.
+  final Future<void> Function()? onCleanupPaymentWebView;
+
+  /// Registers listener invoked if the Android WebView renderer exits unexpectedly.
+  final void Function(void Function(bool didCrash)? handler)?
+  onListenWebViewRendererGone;
+
   @override
   State<TopUpGatewayScreen> createState() => _TopUpGatewayScreenState();
 }
@@ -128,6 +192,12 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
   bool _portalReturnCompleted = false;
   bool _portalReturnFailed = false;
   bool _isReturningToPortal = false;
+  bool _isBridgingSekaad = false;
+  bool _hasVisitedBank = false;
+  bool _portalPageStarted = false;
+  bool _smsConsentStarted = false;
+  bool _rendererGone = false;
+  bool _disposed = false;
   bool _showSavedCardsBar = true;
   bool _hasPromptedSaveCard = false;
   bool _isFinishing = false;
@@ -135,100 +205,151 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
   SavedBankCard? _pendingCardToSave;
   late List<SavedBankCard> _cards;
   Timer? _portalFallbackTimer;
+  Timer? _sekaadBridgeTimer;
 
   @override
   void initState() {
     super.initState();
     _cards = List.of(widget.savedCards);
-
-    unawaited(widget.onStartSmsUserConsent?.call());
-    widget.onListenOtpSms?.call(_handleIncomingSms);
-
     _isDesktop =
         !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
+    _isBridgingSekaad =
+        !_isDesktop && isSekaadGatewayUrl(widget.gateway.toString());
+
+    unawaited(_ensureSmsUserConsentStarted());
+    widget.onListenOtpSms?.call(_handleIncomingSms);
+    widget.onListenWebViewRendererGone?.call(_handleWebViewRendererGone);
+
     if (_isDesktop) {
       unawaited(_openInExternalBrowser());
       return;
     }
 
+    if (_isBridgingSekaad) {
+      _armSekaadBridgeTimer();
+    }
+    unawaited(_initializeAndLoad());
+  }
+
+  Future<void> _ensureSmsUserConsentStarted({bool force = false}) async {
+    if ((!force && _smsConsentStarted) || _disposed || !mounted) return;
+    _smsConsentStarted = true;
+    try {
+      final started = await widget.onStartSmsUserConsent?.call();
+      if (started == false && !_disposed && mounted) {
+        _smsConsentStarted = false;
+      }
+    } catch (_) {
+      if (!_disposed && mounted) {
+        _smsConsentStarted = false;
+      }
+    }
+  }
+
+  void _armSekaadBridgeTimer() {
+    _sekaadBridgeTimer?.cancel();
+    _sekaadBridgeTimer = Timer(const Duration(seconds: 18), () {
+      if (_disposed || !mounted) return;
+      if (_isBridgingSekaad && !_hasVisitedBank && !_isReturningToPortal) {
+        setState(() => _isBridgingSekaad = false);
+      }
+    });
+  }
+
+  Future<void> _initializeAndLoad() async {
     try {
       final controller = WebViewController();
-      unawaited(controller.setJavaScriptMode(JavaScriptMode.unrestricted));
-      unawaited(
-        controller.addJavaScriptChannel(
-          'BankCardCaptureChannel',
-          onMessageReceived: _handleChannelMessage,
-        ),
+      await controller.setJavaScriptMode(JavaScriptMode.unrestricted);
+      if (_disposed || !mounted) {
+        _teardownController(controller);
+        return;
+      }
+      await controller.addJavaScriptChannel(
+        'BankCardCaptureChannel',
+        onMessageReceived: _handleChannelMessage,
       );
-      unawaited(
-        controller.setNavigationDelegate(
-          NavigationDelegate(
-            onPageStarted: (url) => _onPageStarted(url),
-            onProgress: (progress) {
-              if (mounted) setState(() => _progress = progress);
-            },
-            onUrlChange: (change) {
-              final url = change.url;
-              if (url != null) _checkUrl(url);
-            },
-            onPageFinished: (url) {
-              unawaited(_injectGatewayScript());
-              _onPageFinished(url);
-            },
-            onNavigationRequest: (request) {
-              final uri = Uri.tryParse(request.url);
-              if (uri != null &&
-                  uri.hasScheme &&
-                  uri.scheme != 'http' &&
-                  uri.scheme != 'https') {
-                return NavigationDecision.prevent;
+      if (_disposed || !mounted) {
+        _teardownController(controller);
+        return;
+      }
+      await controller.setNavigationDelegate(
+        NavigationDelegate(
+          onPageStarted: (url) => _onPageStarted(url),
+          onProgress: (progress) {
+            if (!_disposed && mounted) setState(() => _progress = progress);
+          },
+          onUrlChange: (change) {
+            final url = change.url;
+            if (url != null) _checkUrl(url);
+          },
+          onPageFinished: (url) {
+            unawaited(_injectGatewayScript());
+            _onPageFinished(url);
+          },
+          onNavigationRequest: (request) {
+            final uri = Uri.tryParse(request.url);
+            if (uri != null &&
+                uri.hasScheme &&
+                uri.scheme != 'http' &&
+                uri.scheme != 'https') {
+              return NavigationDecision.prevent;
+            }
+            return _onNavigationRequest(request.url);
+          },
+          onSslAuthError: (request) async {
+            try {
+              final platform = request.platform;
+              String? failingUrl;
+              if (platform is AndroidSslAuthError) {
+                failingUrl = platform.url;
               }
-              return _onNavigationRequest(request.url);
-            },
-            onSslAuthError: (request) async {
-              try {
-                final platform = request.platform;
-                String? failingUrl;
-                if (platform is AndroidSslAuthError) {
-                  failingUrl = platform.url;
-                }
-                final host = failingUrl != null
-                    ? Uri.tryParse(failingUrl)?.host
-                    : null;
-                if (host != null &&
-                    (host == widget.portalHost ||
-                        host.endsWith('.uk.ac.ir') ||
-                        host == 'uk.ac.ir')) {
-                  await request.proceed();
-                } else {
-                  await request.cancel();
-                }
-              } catch (_) {}
-            },
-            onWebResourceError: (error) {
-              if (error.isForMainFrame == true) {
-                if (mounted) {
-                  // If payment already succeeded at the bank or we're returning to portal,
-                  // a main frame network error means the portal web server is slow/overloaded.
-                  // Settle via the app's verified transport immediately!
-                  if (_paymentSuccessDetected || _isReturningToPortal) {
-                    if (!_returned) {
-                      _returned = true;
-                      unawaited(_finishAndReturn());
-                    }
-                  } else {
-                    setState(() => _error = 'صفحه درگاه پرداخت باز نشد.');
+              final host = failingUrl != null
+                  ? Uri.tryParse(failingUrl)?.host
+                  : null;
+              if (host != null &&
+                  (host == widget.portalHost ||
+                      host.endsWith('.uk.ac.ir') ||
+                      host == 'uk.ac.ir')) {
+                await request.proceed();
+              } else {
+                await request.cancel();
+              }
+            } catch (_) {}
+          },
+          onWebResourceError: (error) {
+            if (error.isForMainFrame == true) {
+              if (!_disposed && mounted) {
+                // If payment already succeeded at the bank or we're returning to portal,
+                // a main frame network error means the portal web server is slow/overloaded.
+                // Settle via the app's verified transport immediately!
+                if (_paymentSuccessDetected || _isReturningToPortal) {
+                  if (!_returned) {
+                    _returned = true;
+                    unawaited(_finishAndReturn());
                   }
+                } else {
+                  setState(() {
+                    _isBridgingSekaad = false;
+                    _error = 'صفحه درگاه پرداخت باز نشد.';
+                  });
                 }
               }
-            },
-          ),
+            }
+          },
         ),
       );
-      _controller = controller;
-      unawaited(_load());
+      if (_disposed || !mounted) {
+        _teardownController(controller);
+        return;
+      }
+      setState(() => _controller = controller);
+      await _load();
     } catch (_) {
-      setState(() => _isDesktop = true);
+      if (_disposed || !mounted) return;
+      setState(() {
+        _isBridgingSekaad = false;
+        _isDesktop = true;
+      });
       unawaited(_openInExternalBrowser());
     }
   }
@@ -309,7 +430,12 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
           }
         }
       } else if (type == 'otp_requested') {
-        unawaited(widget.onStartSmsUserConsent?.call());
+        unawaited(_ensureSmsUserConsentStarted(force: true));
+      } else if (type == 'sekaad_error') {
+        _sekaadBridgeTimer?.cancel();
+        if (!_disposed && mounted && _isBridgingSekaad) {
+          setState(() => _isBridgingSekaad = false);
+        }
       } else if (type == 'payment_success' || type == 'portal_return_success') {
         if (type == 'payment_success') {
           if (mounted && !_paymentSuccessDetected) {
@@ -524,6 +650,138 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
     if (el.target === '_blank' || el.target === '_parent') el.target = '_self';
   });
 
+  function handleSekaadBridge() {
+    const host = (window.location.hostname || '').toLowerCase();
+    const isSekaadHost = host === 'sekaad.ir' || host.endsWith('.sekaad.ir');
+    if (!isSekaadHost) return false;
+
+    function isCancelElement(el) {
+      if (!el) return false;
+      const combined = [
+        el.id || '',
+        el.getAttribute ? (el.getAttribute('name') || '') : '',
+        typeof el.className === 'string' ? el.className : '',
+        el.getAttribute ? (el.getAttribute('href') || '') : '',
+        el.innerText || '',
+        el.value || '',
+      ].join(' ').toLowerCase();
+      return combined.includes('cancel') ||
+             combined.includes('انصراف') ||
+             combined.includes('لغو');
+    }
+
+    function isVisible(el) {
+      if (!el || el.hidden) return false;
+      if (el.offsetParent !== null) return true;
+      try {
+        const style = window.getComputedStyle(el);
+        return style.display !== 'none' && style.visibility !== 'hidden';
+      } catch(e) {
+        return false;
+      }
+    }
+
+    const path = (window.location.pathname || '').toLowerCase();
+    const search = (window.location.search || '').toLowerCase();
+    const isReturnPage = path.includes('/callback') || search.includes('resume=');
+    const isTerminalPage = path.includes('/terminal');
+
+    if (isReturnPage) {
+      const candidates = search.includes('resume=')
+        ? document.querySelectorAll('a#merchant-return-link, a[href*="resume="], a[href*="uk.ac.ir" i]')
+        : document.querySelectorAll('a#merchant-return-link, a[href*="resume="]');
+      for (const link of candidates) {
+        if (isCancelElement(link)) continue;
+        if (search.includes('resume=') && link.id !== 'merchant-return-link' && !isVisible(link)) {
+          continue;
+        }
+        const href = link.href || '';
+        if (href && href.startsWith('http')) {
+          if (!window.__sekaadClickedMerchantReturn) {
+            window.__sekaadClickedMerchantReturn = true;
+            try { link.click(); } catch(e) {
+              window.location.href = href;
+            }
+          }
+          return true;
+        }
+      }
+
+      const forms = document.querySelectorAll(
+        'form[action*="services.sekaad.ir/pay" i], form[action*="uk.ac.ir" i], form[action*="ePay_CallBack" i]'
+      );
+      for (const form of forms) {
+        const action = (form.getAttribute('action') || '').toLowerCase();
+        const formId = (form.id || '').toLowerCase();
+        if (action.includes('cancel') || formId.includes('cancel')) continue;
+        if (!window.__sekaadSubmittedReturnForm) {
+          window.__sekaadSubmittedReturnForm = true;
+          try { form.submit(); } catch(e) {}
+        }
+        return true;
+      }
+      return true;
+    }
+
+    if (isTerminalPage) {
+      const terminalForm = document.querySelector('form[action*="shaparak" i]');
+      if (terminalForm && !window.__sekaadSubmittedTerminalForm) {
+        window.__sekaadSubmittedTerminalForm = true;
+        setTimeout(() => {
+          try { terminalForm.submit(); } catch(e) {}
+        }, 300);
+      }
+      return true;
+    }
+
+    const bankLinks = document.querySelectorAll(
+      'a#bank-link, a[href*="pay.sekaad.ir/payments/"][href*="/terminal"]'
+    );
+    for (const bankLink of bankLinks) {
+      if (isCancelElement(bankLink) || !isVisible(bankLink)) continue;
+      const href = bankLink.href || '';
+      if (href && href.startsWith('http') && href.toLowerCase().includes('/terminal')) {
+        if (!window.__sekaadClickedBankLink) {
+          window.__sekaadClickedBankLink = true;
+          try { bankLink.click(); } catch(e) {
+            window.location.href = href;
+          }
+        }
+        return true;
+      }
+    }
+
+    const payBtn = document.querySelector('#pay, button#pay, button[data-action="pay"]');
+    if (payBtn && !payBtn.disabled && !isCancelElement(payBtn)) {
+      if (!window.__sekaadClickedPay) {
+        window.__sekaadClickedPay = true;
+        try {
+          payBtn.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+          payBtn.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+          payBtn.click();
+        } catch(e) {}
+      }
+      return true;
+    }
+
+    const hasActionControl = document.querySelector('#pay, button#pay, button[data-action="pay"], a#bank-link');
+    if (!hasActionControl) {
+      const bodyText = document.body ? (document.body.innerText || '') : '';
+      const looksErrored = bodyText.includes('نامعتبر') ||
+                           bodyText.includes('منقضی') ||
+                           bodyText.includes('خطا در ایجاد');
+      if (looksErrored && !window.__sekaadReportedError) {
+        window.__sekaadReportedError = true;
+        if (window.BankCardCaptureChannel) {
+          window.BankCardCaptureChannel.postMessage(JSON.stringify({
+            type: 'sekaad_error'
+          }));
+        }
+      }
+    }
+    return true;
+  }
+
   function checkSuccessAndAutoReturn() {
     if (window.__isSubmittingReturn) return;
 
@@ -575,6 +833,7 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
                            pageText.includes('پرداخت اینترنتی با موفقیت') || 
                            pageText.includes('تراکنش با موفقیت') || 
                            pageText.includes('عملیات پرداخت با موفقیت') ||
+                           pageText.includes('برداشت از کارت شما با موفقیت انجام گردید') ||
                            pageText.includes('پرداخت موفق') ||
                            pageText.includes('تراکنش موفق') ||
                            (pageText.includes('موفق') && pageText.includes('پیگیری')) ||
@@ -683,6 +942,27 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
     }
   }
 
+  if (handleSekaadBridge()) {
+    if (!window.__sekaadObserver && document.body) {
+      try {
+        window.__sekaadObserver = new MutationObserver(() => {
+          handleSekaadBridge();
+        });
+        window.__sekaadObserver.observe(document.body, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+        });
+      } catch(e) {}
+    }
+    if (!window.__sekaadInterval) {
+      window.__sekaadInterval = setInterval(() => {
+        handleSekaadBridge();
+      }, 250);
+    }
+    return;
+  }
+
   attachListeners();
   checkSuccessAndAutoReturn();
   if (!window.__bankCaptureInterval) {
@@ -694,7 +974,7 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
 })();
 ''';
     try {
-      if (_controller == null) return;
+      if (_disposed || _controller == null) return;
       await _controller!.runJavaScript(script);
     } catch (_) {}
   }
@@ -1015,7 +1295,8 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
     if (_isFinishing) return;
     _isFinishing = true;
     _portalFallbackTimer?.cancel();
-    if (mounted) setState(() {});
+    _sekaadBridgeTimer?.cancel();
+    if (!_disposed && mounted) setState(() {});
 
     // Only prompt to save card if a payment succeeded, not when payment failed/aborted
     if ((_paymentSuccessDetected ||
@@ -1025,7 +1306,7 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
       await _promptSaveCardIfPending();
     }
 
-    if (mounted) {
+    if (!_disposed && mounted) {
       Navigator.of(context).pop();
     }
 
@@ -1039,6 +1320,7 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
   /// Puts the portal's cookies in place, then opens the gateway.
   Future<void> _load() async {
     try {
+      if (_disposed || !mounted || _controller == null) return;
       if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
         final platformController = _controller?.platform;
         if (platformController is AndroidWebViewController) {
@@ -1050,6 +1332,7 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
         }
       }
 
+      if (_disposed || !mounted || _controller == null) return;
       final portalUrl = 'https://${widget.portalHost}';
       bool injectedNatively = false;
       if (widget.onSetWebViewCookies != null) {
@@ -1064,6 +1347,7 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
         }
       }
 
+      if (_disposed || !mounted || _controller == null) return;
       if (!injectedNatively) {
         final manager = WebViewCookieManager();
         await manager.clearCookies();
@@ -1081,36 +1365,112 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
         }
       }
 
-      if (_controller == null) return;
+      if (_disposed || !mounted || _controller == null) return;
       await _controller!.loadRequest(widget.gateway);
+      if (!_disposed && mounted) {
+        unawaited(widget.onProtectWebViewRenderer?.call());
+      }
     } catch (e) {
-      if (mounted) {
-        setState(() => _error = 'خطا در بارگذاری درگاه پرداخت: $e');
+      if (!_disposed && mounted) {
+        setState(() {
+          _isBridgingSekaad = false;
+          _error = 'خطا در بارگذاری درگاه پرداخت: $e';
+        });
       }
     }
   }
 
-  bool _isPortalUrl(String url) {
-    final uri = Uri.tryParse(url);
-    if (uri == null) return false;
-    return uri.host == widget.portalHost ||
-        uri.host.endsWith('.uk.ac.ir') ||
-        uri.host == 'uk.ac.ir' ||
-        uri.path.contains('ePay_CallBack') ||
-        uri.path.contains('MyePay');
+  bool _isPortalUrl(String url) =>
+      isPortalCallbackUrl(url, portalHost: widget.portalHost);
+
+  void _updateUrlTransitionState(
+    String url, {
+    required bool isPageStart,
+    required bool isPageFinish,
+  }) {
+    if (_disposed) return;
+
+    if (_isPortalUrl(url)) {
+      _sekaadBridgeTimer?.cancel();
+      if (isPageStart) {
+        _portalPageStarted = true;
+      }
+      if ((!_isReturningToPortal || _isBridgingSekaad) && mounted) {
+        setState(() {
+          _isBridgingSekaad = false;
+          _isReturningToPortal = true;
+        });
+      } else {
+        _isBridgingSekaad = false;
+        _isReturningToPortal = true;
+      }
+      return;
+    }
+
+    if (isSekaadReturnUrl(url)) {
+      _sekaadBridgeTimer?.cancel();
+      if ((!_isReturningToPortal || _isBridgingSekaad) && mounted) {
+        setState(() {
+          _isBridgingSekaad = false;
+          _isReturningToPortal = true;
+        });
+      } else {
+        _isBridgingSekaad = false;
+        _isReturningToPortal = true;
+      }
+      return;
+    }
+
+    if (isSekaadGatewayUrl(url)) {
+      final isTerminal =
+          Uri.tryParse(url.trim())?.path.toLowerCase().contains('/terminal') ??
+          false;
+      if (_hasVisitedBank && !isTerminal) {
+        _sekaadBridgeTimer?.cancel();
+        if ((!_isReturningToPortal || _isBridgingSekaad) && mounted) {
+          setState(() {
+            _isBridgingSekaad = false;
+            _isReturningToPortal = true;
+          });
+        } else {
+          _isBridgingSekaad = false;
+          _isReturningToPortal = true;
+        }
+      } else if (!_hasVisitedBank && !_isReturningToPortal && !_rendererGone) {
+        if (!_isBridgingSekaad && mounted) {
+          setState(() => _isBridgingSekaad = true);
+        } else {
+          _isBridgingSekaad = true;
+        }
+        if (_sekaadBridgeTimer == null || !(_sekaadBridgeTimer!.isActive)) {
+          _armSekaadBridgeTimer();
+        }
+      }
+      return;
+    }
+
+    if (isBankPaymentPageUrl(url, portalHost: widget.portalHost)) {
+      if (isPageStart || isPageFinish) {
+        _hasVisitedBank = true;
+      }
+      _sekaadBridgeTimer?.cancel();
+      if (_isBridgingSekaad && mounted) {
+        setState(() => _isBridgingSekaad = false);
+      } else {
+        _isBridgingSekaad = false;
+      }
+      unawaited(widget.onProtectWebViewRenderer?.call());
+    }
   }
 
   void _onPageStarted(String url) {
     _portalFallbackTimer?.cancel();
+    _updateUrlTransitionState(url, isPageStart: true, isPageFinish: false);
+    unawaited(widget.onProtectWebViewRenderer?.call());
     if (_isPortalUrl(url)) {
-      if (!_isReturningToPortal && mounted) {
-        setState(() {
-          _isReturningToPortal = true;
-        });
-      }
       // Resilient fallback timer: if portal callback is slow or hangs, settle via app transport
-      _portalFallbackTimer = Timer(const Duration(seconds: 10), () {
-        if (mounted && !_returned) {
+      _portalFallbackTimer = Timer(const Duration(seconds: 15), () {
+        if (!_disposed && mounted && !_returned) {
           _returned = true;
           unawaited(_finishAndReturn());
         }
@@ -1119,41 +1479,29 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
   }
 
   NavigationDecision _onNavigationRequest(String url) {
-    if (_isPortalUrl(url)) {
-      if (!_isReturningToPortal && mounted) {
-        setState(() {
-          _isReturningToPortal = true;
-        });
-      }
-    }
+    _updateUrlTransitionState(url, isPageStart: false, isPageFinish: false);
     // Crucial: ALWAYS allow navigation so the bank POST return to the portal is never aborted
     return NavigationDecision.navigate;
   }
 
   void _checkUrl(String url) {
-    if (_isPortalUrl(url)) {
-      if (!_isReturningToPortal && mounted) {
-        setState(() {
-          _isReturningToPortal = true;
-        });
-      }
-    }
+    _updateUrlTransitionState(url, isPageStart: false, isPageFinish: false);
   }
 
   void _onPageFinished(String url) {
+    _updateUrlTransitionState(url, isPageStart: false, isPageFinish: true);
     if (_isPortalUrl(url)) {
-      if (!_isReturningToPortal && mounted) {
-        setState(() {
-          _isReturningToPortal = true;
-        });
-      }
       // Re-inject script to inspect return receipt on the portal
       unawaited(_injectGatewayScript());
 
-      // Fallback timer: only finish if the script hasn't reported success or failure yet
+      // Arm the short 3500ms fallback only when we actually observed onPageStarted for the portal
+      // callback; WebViewClient can fire a spurious pre-navigation onPageFinished beforehand.
+      final timeout = _portalPageStarted
+          ? const Duration(milliseconds: 3500)
+          : const Duration(seconds: 15);
       _portalFallbackTimer?.cancel();
-      _portalFallbackTimer = Timer(const Duration(milliseconds: 3500), () {
-        if (mounted && !_returned) {
+      _portalFallbackTimer = Timer(timeout, () {
+        if (!_disposed && mounted && !_returned) {
           _returned = true;
           unawaited(_finishAndReturn());
         }
@@ -1170,7 +1518,7 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
   }
 
   void _handleIncomingSms(String sms) {
-    if (!mounted) return;
+    if (!mounted || _disposed) return;
     final code = extractOtpCode(sms);
     if (code == null || code.isEmpty) return;
     setState(() {
@@ -1184,9 +1532,9 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
 
   Future<void> _applyIncomingOtp(String code) async {
     final filled = await _autoFillOtp(code);
-    if (!mounted) return;
+    if (!mounted || _disposed) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
-    if (messenger != null && mounted) {
+    if (messenger != null && mounted && !_disposed) {
       final msg = filled
           ? 'رمز دوم پویا (${toPersianDigits(code)}) با موفقیت در فیلد مربوطه درج شد.'
           : 'رمز دوم پویا (${toPersianDigits(code)}) دریافت شد.';
@@ -1199,7 +1547,7 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
             label: 'درج مجدد',
             textColor: Colors.white,
             onPressed: () {
-              if (mounted && _controller != null) {
+              if (!_disposed && mounted && _controller != null) {
                 unawaited(_autoFillOtp(code));
               }
             },
@@ -1305,14 +1653,72 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
     }
   }
 
+  void _handleWebViewRendererGone(bool didCrash) {
+    if (_disposed || !mounted) return;
+    _portalFallbackTimer?.cancel();
+    _sekaadBridgeTimer?.cancel();
+    if (_paymentSuccessDetected || _isReturningToPortal) {
+      if (!_returned) {
+        _returned = true;
+        unawaited(_finishAndReturn());
+      }
+      return;
+    }
+    setState(() {
+      _rendererGone = true;
+      _isBridgingSekaad = false;
+      _controller = null;
+    });
+  }
+
+  void _recoverFromRendererGone() {
+    if (_disposed || !mounted) return;
+    setState(() {
+      _rendererGone = false;
+      _error = null;
+      _hasVisitedBank = false;
+      _portalPageStarted = false;
+      _isBridgingSekaad = isSekaadGatewayUrl(widget.gateway.toString());
+    });
+    if (_isBridgingSekaad) {
+      _armSekaadBridgeTimer();
+    }
+    unawaited(_initializeAndLoad());
+  }
+
+  void _teardownController(WebViewController? controller) {
+    if (controller == null) return;
+    unawaited(
+      controller
+          .runJavaScript(
+            'try{if(window.__bankCaptureInterval){clearInterval(window.__bankCaptureInterval);window.__bankCaptureInterval=null;}if(window.__sekaadInterval){clearInterval(window.__sekaadInterval);window.__sekaadInterval=null;}if(window.__sekaadObserver){window.__sekaadObserver.disconnect();window.__sekaadObserver=null;}}catch(e){}',
+          )
+          .catchError((_) {}),
+    );
+    unawaited(
+      controller
+          .removeJavaScriptChannel('BankCardCaptureChannel')
+          .catchError((_) {}),
+    );
+    unawaited(
+      controller.loadRequest(Uri.parse('about:blank')).catchError((_) {}),
+    );
+  }
+
   @override
   void dispose() {
+    _disposed = true;
     _portalFallbackTimer?.cancel();
+    _sekaadBridgeTimer?.cancel();
     unawaited(widget.onStopSmsUserConsent?.call());
     widget.onListenOtpSms?.call(null);
-    _receivedOtp = null;
+    widget.onListenWebViewRendererGone?.call(null);
+    unawaited(widget.onCleanupPaymentWebView?.call());
+    final controller = _controller;
     // Any pending SnackBar action or banner tap must not touch a disposed controller.
     _controller = null;
+    _receivedOtp = null;
+    _teardownController(controller);
     super.dispose();
   }
 
@@ -1485,7 +1891,10 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
                   ],
                 ),
               ),
-            if (!_isReturningToPortal && !_portalReturnCompleted) ...[
+            if (!_isReturningToPortal &&
+                !_portalReturnCompleted &&
+                !_isBridgingSekaad &&
+                !_rendererGone) ...[
               if (_receivedOtp != null)
                 Container(
                   width: double.infinity,
@@ -1663,17 +2072,123 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
                       children: [
                         Offstage(
                           offstage:
-                              _isReturningToPortal || _portalReturnCompleted,
+                              _isReturningToPortal ||
+                              _portalReturnCompleted ||
+                              _isBridgingSekaad ||
+                              _rendererGone,
                           child: _controller != null
                               ? WebViewWidget(controller: _controller!)
                               : const Center(
                                   child: CircularProgressIndicator(),
                                 ),
                         ),
+                        if (_isBridgingSekaad &&
+                            !_isReturningToPortal &&
+                            !_portalReturnCompleted &&
+                            !_rendererGone)
+                          _buildSekaadBridgingView(theme),
+                        if (_rendererGone) _buildRendererRecoveryView(theme),
                         if (_isReturningToPortal || _portalReturnCompleted)
                           _buildPortalReturnLoadingView(theme),
                       ],
                     ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSekaadBridgingView(ThemeData theme) {
+    return Container(
+      width: double.infinity,
+      color: theme.colorScheme.surface,
+      padding: const EdgeInsets.symmetric(horizontal: 28),
+      child: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Container(
+              width: 80,
+              height: 80,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.primaryContainer.withValues(
+                  alpha: 0.3,
+                ),
+                shape: BoxShape.circle,
+              ),
+              child: CircularProgressIndicator(
+                strokeWidth: 3.5,
+                color: theme.colorScheme.primary,
+              ),
+            ),
+            const SizedBox(height: 24),
+            Text(
+              'در حال اتصال مستقیم به درگاه پرداخت بانکی...',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'لطفاً چند لحظه صبر کنید تا صفحه پرداخت بانک بارگذاری شود.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRendererRecoveryView(ThemeData theme) {
+    return Container(
+      width: double.infinity,
+      color: theme.colorScheme.surface,
+      padding: const EdgeInsets.symmetric(horizontal: 28),
+      child: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.refresh_rounded,
+              size: 56,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(height: 20),
+            Text(
+              'صفحه درگاه بانکی متوقف شد',
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'برای ادامه پرداخت می‌توانید درگاه را مجدداً بارگذاری کنید یا به برنامه بازگردید.',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 24),
+            FilledButton.icon(
+              onPressed: _recoverFromRendererGone,
+              icon: const Icon(Icons.refresh),
+              label: const Text('تلاش مجدد'),
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton(
+              onPressed: () {
+                if (mounted) {
+                  Navigator.of(context).pop();
+                }
+              },
+              child: const Text('بازگشت به برنامه'),
             ),
           ],
         ),

@@ -83,6 +83,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   late final BasketSaleMonitor _basketSaleMonitor;
 
   bool _isSettlingTopUp = false;
+  bool _isTopUpFlowOpen = false;
   StreamSubscription<bool>? _connectivitySub;
   final Map<AccountId, StreamSubscription<SnipeRunStatus>> _huntStatusSubs = {};
   final Map<AccountId, DateTime> _lastPreflightPassTimes = {};
@@ -1855,61 +1856,67 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     SavedAccount account, {
     int? suggestedAmountRial,
   }) async {
-    if (widget.services.connectivity.isOffline) {
-      final online = await widget.services.connectivity.checkConnection();
-      if (!online) {
-        _showBookingProblem('برای افزایش اعتبار اتصال به اینترنت الزامی است.');
+    if (_isTopUpFlowOpen) return;
+    _isTopUpFlowOpen = true;
+    try {
+      if (widget.services.connectivity.isOffline) {
+        final online = await widget.services.connectivity.checkConnection();
+        if (!online) {
+          _showBookingProblem('برای افزایش اعتبار اتصال به اینترنت الزامی است.');
+          return;
+        }
+      }
+
+      final page = await widget.services.topUp.page(account.id);
+
+      if (!mounted) return;
+
+      if (page == null) {
+        _showBookingProblem(
+          'ارتباط با سامانه برقرار نشد. اتصال را بررسی کنید و دوباره تلاش '
+          'کنید.',
+        );
         return;
       }
-    }
 
-    final page = await widget.services.topUp.page(account.id);
+      if (page.banks.isEmpty) {
+        _showBookingProblem('درگاه پرداختی برای افزایش اعتبار در دسترس نیست.');
+        return;
+      }
 
-    if (!mounted) return;
+      // The banks that work. The portal lists one that is not configured and
+      // errors when it is used (F57), so it is not offered.
+      final banks = _workingBanks(page.banks);
 
-    if (page == null) {
-      _showBookingProblem(
-        'ارتباط با سامانه برقرار نشد. اتصال را بررسی کنید و دوباره تلاش '
-        'کنید.',
+      if (banks.isEmpty) {
+        _showBookingProblem('درگاه پرداختی برای افزایش اعتبار در دسترس نیست.');
+        return;
+      }
+
+      var amountRial = 0;
+
+      await TopUpSheet.show(
+        context,
+        balanceRial: page.balanceRial,
+        banks: banks,
+        suggestedAmounts: _topUpSuggestions(),
+        initialAmountRial: suggestedAmountRial,
+        savedCards: widget.state.savedBankCards,
+        onSubmit: (amount, bank) async {
+          amountRial = amount;
+          return _beginTopUp(account, amount, bank);
+        },
       );
-      return;
-    }
 
-    if (page.banks.isEmpty) {
-      _showBookingProblem('درگاه پرداختی برای افزایش اعتبار در دسترس نیست.');
-      return;
-    }
-
-    // The banks that work. The portal lists one that is not configured and
-    // errors when it is used (F57), so it is not offered.
-    final banks = _workingBanks(page.banks);
-
-    if (banks.isEmpty) {
-      _showBookingProblem('درگاه پرداختی برای افزایش اعتبار در دسترس نیست.');
-      return;
-    }
-
-    var amountRial = 0;
-
-    await TopUpSheet.show(
-      context,
-      balanceRial: page.balanceRial,
-      banks: banks,
-      suggestedAmounts: _topUpSuggestions(),
-      initialAmountRial: suggestedAmountRial,
-      savedCards: widget.state.savedBankCards,
-      onSubmit: (amount, bank) async {
-        amountRial = amount;
-        return _beginTopUp(account, amount, bank);
-      },
-    );
-
-    // The sheet closed. If the student got as far as the gateway, the
-    // payment is settled when the gateway returns — which the gateway
-    // screen reports back.
-    if (amountRial == 0 || !mounted) {
-      _pendingAction = null;
-      return;
+      // The sheet closed. If the student got as far as the gateway, the
+      // payment is settled when the gateway returns — which the gateway
+      // screen reports back.
+      if (amountRial == 0 || !mounted) {
+        _pendingAction = null;
+        return;
+      }
+    } finally {
+      _isTopUpFlowOpen = false;
     }
   }
 
@@ -1980,6 +1987,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           onListenOtpSms: widget.services.bridge.onOtpSmsReceived,
           onStopSmsUserConsent: widget.services.bridge.stopSmsUserConsent,
           onSetWebViewCookies: widget.services.bridge.setWebViewCookies,
+          onProtectWebViewRenderer:
+              widget.services.bridge.protectWebViewRenderer,
+          onCleanupPaymentWebView: widget.services.bridge.cleanupPaymentWebView,
+          onListenWebViewRendererGone:
+              widget.services.bridge.onWebViewRendererGone,
           onReturned: settle,
         ),
       ),

@@ -139,6 +139,73 @@ void main() {
         var received = false;
         desktopBridge.onOtpSmsReceived((_) => received = true);
         expect(received, isFalse);
+
+        expect(await desktopBridge.protectWebViewRenderer(), isFalse);
+        await desktopBridge.cleanupPaymentWebView();
+        var rendererGoneCalled = false;
+        desktopBridge.onWebViewRendererGone((_) => rendererGoneCalled = true);
+        expect(rendererGoneCalled, isFalse);
+      },
+    );
+
+    test(
+      'protectWebViewRenderer and cleanupPaymentWebView invoke expected methods',
+      () async {
+        final recordedCalls = <MethodCall>[];
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, (call) async {
+              recordedCalls.add(call);
+              if (call.method == 'protectWebViewRenderer') {
+                return true;
+              }
+              return null;
+            });
+
+        final bridge = PlatformBridge(channel: channel);
+        expect(await bridge.protectWebViewRenderer(), isTrue);
+        await bridge.cleanupPaymentWebView();
+
+        expect(
+          recordedCalls.map((c) => c.method).toList(),
+          equals(['protectWebViewRenderer', 'cleanupPaymentWebView']),
+        );
+      },
+    );
+
+    test(
+      'onWebViewRendererGone dispatches didCrash and clears when passed null',
+      () async {
+        final bridge = PlatformBridge(channel: channel);
+        bool? didCrashValue;
+
+        bridge.onWebViewRendererGone((didCrash) {
+          didCrashValue = didCrash;
+        });
+
+        await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .handlePlatformMessage(
+              'ir.ac.uk.bahonar_nut/platform',
+              const StandardMethodCodec().encodeMethodCall(
+                const MethodCall('onWebViewRendererGone', true),
+              ),
+              (data) {},
+            );
+
+        expect(didCrashValue, isTrue);
+
+        didCrashValue = null;
+        bridge.onWebViewRendererGone(null);
+
+        await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .handlePlatformMessage(
+              'ir.ac.uk.bahonar_nut/platform',
+              const StandardMethodCodec().encodeMethodCall(
+                const MethodCall('onWebViewRendererGone', false),
+              ),
+              (data) {},
+            );
+
+        expect(didCrashValue, isNull);
       },
     );
   });
