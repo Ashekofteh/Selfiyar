@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.0.3] - 2026-12-06
+
+### Fixed
+- **Sadad redirect Referer preservation after Sekaad handoff:** removes `NavigationDelegate.onNavigationRequest` interception in `webview_flutter_android` (which re-invoked `loadUrl()` without `Referer` on main-frame `GET` forms such as `sadad.shaparak.ir/VPG/Purchase`), moves non-web scheme blocking (`intent://`, `tel:`, `mailto:`, etc.) into `SafeRenderProcessWebViewClient.shouldOverrideUrlLoading`, and avoids duplicate `/terminal` form submission when `autoSubmit` is present.
+
 ## [3.0.2] - 2026-12-06
 
 ### Fixed
