@@ -67,7 +67,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: flutter build apk --release --android-skip-build-dependency-validation
+        run: flutter build apk --release --target-platform android-arm64,android-arm --split-debug-info=build/app/outputs/symbols --android-skip-build-dependency-validation
 
       - name: Prepare Release Artifacts
         run: |

@@ -85,6 +85,14 @@ android {
             )
         }
     }
+
+    packaging {
+        jniLibs {
+            // Compress native .so libraries inside the APK (DEFLATE) to reduce
+            // direct/GitHub download size (~60% smaller) across all Android versions.
+            useLegacyPackaging = true
+        }
+    }
 }
 
 kotlin {
