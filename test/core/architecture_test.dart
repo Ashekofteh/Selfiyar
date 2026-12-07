@@ -72,6 +72,41 @@ void main() {
         );
       },
     );
+
+    test(
+      'no test/core file imports package:flutter, dart:ui, or platform code',
+      () {
+        final testCoreDir = Directory('test/core');
+        if (!testCoreDir.existsSync()) return;
+
+        final offenders = <String>[];
+        final importPattern = RegExp(r"""^\s*import\s+['"]([^'"]+)['"]""");
+
+        for (final entity in testCoreDir.listSync(recursive: true)) {
+          if (entity is! File || !entity.path.endsWith('.dart')) continue;
+
+          for (final line in entity.readAsLinesSync()) {
+            final match = importPattern.firstMatch(line);
+            if (match == null) continue;
+            final target = match.group(1)!;
+            if (target.startsWith('package:flutter') ||
+                target == 'dart:ui' ||
+                target.startsWith('package:bahonar_nut/platform/') ||
+                target.contains('/platform/')) {
+              offenders.add('${entity.path}: $target');
+            }
+          }
+        }
+
+        expect(
+          offenders,
+          isEmpty,
+          reason:
+              'test/core runs under plain `dart test` without Flutter:\n'
+              '${offenders.join('\n')}',
+        );
+      },
+    );
   });
 
   group('test tree mirrors lib', () {

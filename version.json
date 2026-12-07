@@ -1,15 +1,15 @@
 {
-  "version": "3.0.5",
-  "build_number": 38,
-  "release_title": "سِلفیار نسخه ۳.۰.۵ (v3.0.5)",
-  "release_notes": "جداسازی کامل منوی قابل‌رزرو و تعرفه غذاها به تفکیک هر حساب کاربری، ابطال خودکار کش قدیمی سلف‌ها هنگام تغییر قیمت یا غذا، پاک‌سازی کش منو هنگام حذف حساب، و نمایش بازه قیمتی دوخطی (از ... تا ...) برای وعده‌های چندگزینه‌ای در جدول رزروها.",
-  "published_at": "2026-12-07T12:00:00Z",
-  "release_url": "https://github.com/Ashekofteh/Selfiyar/releases/tag/v3.0.5",
+  "version": "4.0.0",
+  "build_number": 39,
+  "release_title": "سِلفیار نسخه ۴.۰.۰ (v4.0.0)",
+  "release_notes": "ارتقای جامع امنیت و معماری: اعتبارسنجی سخت‌گیرانه TLS پورتال دانشگاه با گواهی رسمی Certum و fail-closed، رمزنگاری بومی دسکتاپ (Windows DPAPI / macOS Keychain / Linux Secret Service) و خزانه اختیاری CVV2، پیاده‌سازی کامل بریج بومی iOS و سیاست امن بازکردن پیوندهای خارجی، بهبود پایداری چرخه حیات و گزارش تشخیصی بدون داده‌های شخصی، و مهاجرت کامل پارسر HTML به DOM استاندارد (package:html) همراه با ساختار ماژولار هماهنگ‌کننده‌ها و پارسرها.",
+  "published_at": "2026-12-07T18:00:00Z",
+  "release_url": "https://github.com/Ashekofteh/Selfiyar/releases/tag/v4.0.0",
   "assets": {
-    "android": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5.apk",
-    "windows": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-windows-x64.zip",
-    "linux": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-linux-x64.tar.gz",
-    "macos": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-macos.zip",
-    "ios": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-ios.ipa"
+    "android": "https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0.apk",
+    "windows": "https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0-windows-x64.zip",
+    "linux": "https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0-linux-x64.tar.gz",
+    "macos": "https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0-macos.zip",
+    "ios": "https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0-ios.ipa"
   }
 }

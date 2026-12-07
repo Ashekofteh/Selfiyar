@@ -108,6 +108,7 @@ class SavedBankCard {
     String? expMonth,
     String? expYear,
     String? cvv2,
+    bool clearCvv2 = false,
     DateTime? savedAt,
   }) => SavedBankCard(
     id: id ?? this.id,
@@ -116,7 +117,7 @@ class SavedBankCard {
     bankName: bankName ?? this.bankName,
     expMonth: expMonth ?? this.expMonth,
     expYear: expYear ?? this.expYear,
-    cvv2: cvv2 ?? this.cvv2,
+    cvv2: clearCvv2 ? null : (cvv2 ?? this.cvv2),
     savedAt: savedAt ?? this.savedAt,
   );
 }

@@ -78,6 +78,34 @@ void main() {
       expect(await store.readBool('k'), isTrue);
       expect(await store.keys(), {'a', 'b'});
     });
+
+    test('64-bit timestamps round-trip and absent keys return null', () async {
+      const largeTimestampMs = 1796660000000;
+      int? storedInt;
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call);
+            switch (call.method) {
+              case 'plainWriteInt':
+                storedInt = (call.arguments as Map)['value'] as int?;
+                return null;
+              case 'plainReadInt':
+                return storedInt;
+              case 'plainReadBool':
+                return null;
+              default:
+                return null;
+            }
+          });
+
+      final store = PlatformBridge(channel: channel).plainStore;
+      expect(await store.readInt('missing'), isNull);
+      expect(await store.readBool('missing'), isNull);
+
+      await store.writeInt('ts', largeTimestampMs);
+      expect(await store.readInt('ts'), largeTimestampMs);
+    });
   });
 
   group('the credential store', () {

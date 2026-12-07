@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [4.0.0] - 2026-12-07
+
+### Security
+- **Hardened Portal TLS (`nut.uk.ac.ir`):** bundles official Certum DV TLS G2 R39 & Certum Trusted Root CA anchors across Dart (`portal_tls.dart`) and Android (`network_security_config.xml` + `@raw/certum_uk_ca`), enforces fail-closed certificate validation (`badCertificateCallback` never trusts unverified chains), and captures PII-free SHA-256 diagnostics only on TLS rejection.
+- **Native Desktop Vault & Encrypted Storage:** upgrades desktop `FileSecureStore` and `FilePlainStore` with OS-backed encryption (Windows DPAPI, macOS Keychain, Linux Secret Service via `AES-256-GCM`), transparent migration of legacy stores, serialized writes with `.bak` crash recovery, and explicit opt-in CVV2 persistence controls.
+- **Android Hardening & Safe External URL Policy:** adds explicit `data_extraction_rules.xml` / backup exclusions, `ExternalUrlPolicy.kt` (`https` + whitelisted host enforcement), and cross-platform `url_launcher.dart` sanitization.
+- **Publishable `SECURITY.md`:** documents the application threat model, storage guarantees, and coordinated vulnerability reporting.
+
+### Added & Platform
+- **Full Native iOS Bridge & Factory Wiring:** implements native Keychain storage, UserNotifications, Face ID / Touch ID biometric gate, native share sheet, URL validation, and `AppServices.forIos` wiring inside `ios/Runner/AppDelegate.swift` and `lib/platform/platform_services.dart`.
+- **PII-Free Diagnostic Report (`DiagLog`):** captures bounded sanitized runtime/TLS telemetry exposed from the "درباره سِلفیار" dialog (`copy` button) without student IDs, passwords, cookies, or card PAN/CVV2 values.
+
+### Fixed
+- **State, Concurrency, Lifecycle & Hunt Robustness:** resolves async `dispose()` races, per-account hunt state/cooldown isolation (`hunt_optimization_test.dart`, `hunt_state_isolation_test.dart`), stale menu/balance edge cases, and startup/background entrypoint resilience (`SelfiyarApp` lifecycle tests).
+
+### Changed (Architecture)
+- **Standards-Compliant DOM HTML Parser (`package:html`):** replaces regex HTML table/form/option scraping in `lib/transport/html_parsing.dart` with `package:html` DOM parsing + bounded 32-entry `identical()` cache (maintaining ZWNJ preservation and sub-7ms full-basket parsing speed).
+- **Modular Codebase Decomposition:** splits `CullinanParser` by portal page (`lib/adapter/cullinan/parsers/`), extracts `TopUpGatewayScreen` sub-modules (`gateway_url_rules.dart`, `gateway_js_scripts.dart`, `bank_card_vault_sheet.dart`), extracts `HuntScreen` widget cards (`lib/ui/features/hunt/widgets/`), and decomposes `HomeShell` into focused coordinators (`lib/ui/shell/coordinators/`).
+
 ## [3.0.5] - 2026-12-07
 
 ### Fixed

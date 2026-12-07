@@ -1,11 +1,13 @@
 /// HTML parsing helpers for the Cullinan portal.
 ///
-/// Hand-rolled rather than pulled from a package, for two reasons: the portal's
-/// markup is small and known, and a dependency-free parser keeps the adapter
-/// auditable against the live HTML that produced it. The risk with hand-rolled
-/// parsing is silent breakage when the site changes, which is why every parser
-/// here is paired with a test against a captured fixture.
+/// Backed by `package:html` (HTML5 DOM parser) with a tiny bounded `identical`
+/// DOM cache so multi-pass extraction over the same page or table row pays the
+/// parse cost only once while staying immune to regex attribute-order/quoting
+/// quirks.
 library;
+
+import 'package:html/dom.dart' as dom;
+import 'package:html/parser.dart' as html_parser;
 
 /// A parsed `<select>`.
 class ParsedSelect {
@@ -29,7 +31,7 @@ class ParsedSelect {
     return null;
   }
 
-  /// The selected option, or the first one.
+  /// The selected option, or `null` when none is explicitly marked selected.
   ParsedOption? get selected =>
       selectedValue != null ? optionWithValue(selectedValue!) : null;
 }
@@ -90,54 +92,142 @@ class RowStatus {
   final bool consumed;
 }
 
-/// The status of a grid row, read from its status icon.
-///
-/// Returns [RowStatus.none] when the row carries no status icon, which is
-/// what an ordinary, unbooked row looks like.
-final RegExp _imgStatusPattern = RegExp(
-  r'<img[^>]*id="[^"]*imgStaus[^"]*"[^>]*>',
-  dotAll: true,
-);
-
-final RegExp _selectPattern = RegExp(
-  r'<select([^>]*)>(.*?)</select>',
-  dotAll: true,
-);
-
-final RegExp _optionPattern = RegExp(
-  r'<option([^>]*)>(.*?)</option>',
-  dotAll: true,
-);
-
-final RegExp _trPattern = RegExp(r'<tr[^>]*>(.*?)</tr>', dotAll: true);
-final RegExp _tdPattern = RegExp(r'<td[^>]*>(.*?)</td>', dotAll: true);
-final RegExp _inputPattern = RegExp(r'<input([^>]*)>', dotAll: true);
-
-final RegExp _htmlTagPattern = RegExp(r'<[^>]*>');
-final RegExp _whitespacePattern = RegExp(r'\s+');
+final RegExp _whitespacePattern = RegExp(r'[\s\u00A0]+');
+final RegExp _hasTablePattern = RegExp(r'<table\b', caseSensitive: false);
+final RegExp _hasTrPattern = RegExp(r'<tr\b', caseSensitive: false);
+final RegExp _hasCellPattern = RegExp(r'<t[dh]\b', caseSensitive: false);
+final RegExp _hasSelectPattern = RegExp(r'<select\b', caseSensitive: false);
+final RegExp _hasOptionPattern = RegExp(r'<option\b', caseSensitive: false);
 
 final RegExp _amountPattern = RegExp(r'([-−]?[\d۰-۹][\d۰-۹\s٬,]*)\s*ریال');
 final RegExp _digitsPattern = RegExp(r'[-−]?[\d۰-۹][\d۰-۹\s٬,]*');
 final RegExp _trailingPunctPattern = RegExp(r'[\s٬,]+$');
 
-RowStatus rowStatus(String rowHtml) {
-  final match = _imgStatusPattern.firstMatch(rowHtml);
-  if (match == null) return RowStatus.none;
+const int _maxDomCacheEntries = 32;
 
-  final tag = match.group(0)!;
-  if (tag.contains('Token_Eating20') ||
-      tag.contains('Eating16') ||
-      (tag.contains('خورده شده') && !tag.contains('خورده نشده'))) {
+class _DomCacheEntry {
+  const _DomCacheEntry(this.html, this.root);
+
+  final String html;
+  final dom.Element root;
+}
+
+final List<_DomCacheEntry> _domCache = <_DomCacheEntry>[];
+
+dom.Element _domRoot(String html) {
+  if (html.trimLeft().isEmpty) return dom.Element.tag('div');
+  for (var i = _domCache.length - 1; i >= 0; i--) {
+    if (identical(_domCache[i].html, html)) {
+      return _domCache[i].root;
+    }
+  }
+  final parsed = _parseRoot(html);
+  _primeCache(html, parsed);
+  return parsed;
+}
+
+void _primeCache(String html, dom.Element root) {
+  if (html.isEmpty) return;
+  for (var i = _domCache.length - 1; i >= 0; i--) {
+    if (identical(_domCache[i].html, html)) return;
+  }
+  if (_domCache.length >= _maxDomCacheEntries) {
+    _domCache.removeAt(0);
+  }
+  _domCache.add(_DomCacheEntry(html, root));
+}
+
+dom.Element _parseRoot(String html) {
+  if (html.trimLeft().isEmpty) return dom.Element.tag('div');
+
+  if (_hasCellPattern.hasMatch(html) &&
+      !_hasTrPattern.hasMatch(html) &&
+      !_hasTablePattern.hasMatch(html)) {
+    final fragment = html_parser.parseFragment(html, container: 'tr');
+    final tr = dom.Element.tag('tr');
+    tr.nodes.addAll(fragment.nodes.toList(growable: false));
+    return tr;
+  }
+
+  if (_hasTrPattern.hasMatch(html) && !_hasTablePattern.hasMatch(html)) {
+    final fragment = html_parser.parseFragment(html, container: 'tbody');
+    final tbody = dom.Element.tag('tbody');
+    tbody.nodes.addAll(fragment.nodes.toList(growable: false));
+    return tbody;
+  }
+
+  if (_hasOptionPattern.hasMatch(html) && !_hasSelectPattern.hasMatch(html)) {
+    final fragment = html_parser.parseFragment(html, container: 'select');
+    final select = dom.Element.tag('select');
+    select.nodes.addAll(fragment.nodes.toList(growable: false));
+    return select;
+  }
+
+  return html_parser.parse(html).documentElement ?? dom.Element.tag('div');
+}
+
+String _normalizedText(dom.Node node) {
+  final buffer = StringBuffer();
+  _collectNormalizedText(node, buffer);
+  return buffer.toString().replaceAll(_whitespacePattern, ' ').trim();
+}
+
+void _collectNormalizedText(dom.Node node, StringBuffer buffer) {
+  for (final child in node.nodes) {
+    if (child is dom.Text) {
+      buffer.write(child.data);
+    } else if (child is dom.Element) {
+      buffer.write(' ');
+      _collectNormalizedText(child, buffer);
+      buffer.write(' ');
+    }
+  }
+}
+
+Iterable<dom.Element> _directTableRows(dom.Element table) sync* {
+  for (final child in table.children) {
+    final tag = child.localName;
+    if (tag == 'tr') {
+      yield child;
+    } else if (tag == 'tbody' || tag == 'thead' || tag == 'tfoot') {
+      for (final row in child.children) {
+        if (row.localName == 'tr') {
+          yield row;
+        }
+      }
+    }
+  }
+}
+
+/// The status of a grid row, read from its status icon.
+///
+/// Returns [RowStatus.none] when the row carries no status icon, which is
+/// what an ordinary, unbooked row looks like.
+RowStatus rowStatus(String rowHtml) {
+  final root = _domRoot(rowHtml);
+  dom.Element? statusImg;
+  for (final img in root.querySelectorAll('img')) {
+    if (img.id.contains('imgStaus')) {
+      statusImg = img;
+      break;
+    }
+  }
+  if (statusImg == null) return RowStatus.none;
+
+  final meta = statusImg.attributes.values.join(' ');
+  if (meta.contains('Token_Eating20') ||
+      meta.contains('Eating16') ||
+      (meta.contains('خورده شده') && !meta.contains('خورده نشده'))) {
     // Eaten / Consumed — charged, locked, and collected.
     return const RowStatus(held: true, locked: true, consumed: true);
   }
-  if (tag.contains('lockAcceptGreen24')) {
+  if (meta.contains('lockAcceptGreen24')) {
     return const RowStatus(held: true, locked: true);
   }
-  if (tag.contains('AcceptGreen') || tag.contains('رزرو شده')) {
+  if (meta.contains('AcceptGreen') || meta.contains('رزرو شده')) {
     return const RowStatus(held: true);
   }
-  if (tag.contains('lock24')) {
+  if (meta.contains('lock24')) {
     return const RowStatus(locked: true);
   }
   return RowStatus.none;
@@ -162,75 +252,74 @@ class ParsedInput {
   final bool disabled;
 }
 
-/// Extracts the value of a hidden input by id or name.
+/// Extracts the value of an input by id or name.
 String hiddenFieldValue(String html, String nameOrId) {
-  final byId = RegExp(
-    '<input[^>]*id="${RegExp.escape(nameOrId)}"[^>]*value="([^"]*)"',
-    dotAll: true,
-  ).firstMatch(html);
-  if (byId != null) return byId.group(1)!;
-
-  final byName = RegExp(
-    '<input[^>]*name="${RegExp.escape(nameOrId)}"[^>]*value="([^"]*)"',
-    dotAll: true,
-  ).firstMatch(html);
-  return byName?.group(1) ?? '';
+  final allInputs = _domRoot(html).querySelectorAll('input');
+  for (final input in allInputs) {
+    if (input.id == nameOrId) {
+      return input.attributes['value'] ?? '';
+    }
+  }
+  for (final input in allInputs) {
+    if (input.attributes['name'] == nameOrId) {
+      return input.attributes['value'] ?? '';
+    }
+  }
+  return '';
 }
 
 /// Extracts the text of a `<textarea>` by id or name.
 String textareaValue(String html, String nameOrId) {
-  final byId = RegExp(
-    '<textarea[^>]*id="${RegExp.escape(nameOrId)}"[^>]*>(.*?)</textarea>',
-    dotAll: true,
-  ).firstMatch(html);
-  if (byId != null) return byId.group(1)!.trim();
-
-  final byName = RegExp(
-    '<textarea[^>]*name="${RegExp.escape(nameOrId)}"[^>]*>(.*?)</textarea>',
-    dotAll: true,
-  ).firstMatch(html);
-  return byName?.group(1)?.trim() ?? '';
+  final textareas = _domRoot(html).querySelectorAll('textarea');
+  for (final textarea in textareas) {
+    if (textarea.id == nameOrId) {
+      return textarea.text.trim();
+    }
+  }
+  for (final textarea in textareas) {
+    if (textarea.attributes['name'] == nameOrId) {
+      return textarea.text.trim();
+    }
+  }
+  return '';
 }
 
 /// Extracts the text of a `<label>` by id.
 String? labelText(String html, String id) {
-  final match = RegExp(
-    '<label[^>]*id="${RegExp.escape(id)}"[^>]*>(.*?)</label>',
-    dotAll: true,
-  ).firstMatch(html);
-  if (match == null) return null;
-  final text = stripTags(match.group(1)!);
-  return text.isEmpty ? null : text;
+  for (final label in _domRoot(html).querySelectorAll('label')) {
+    if (label.id == id) {
+      final text = _normalizedText(label);
+      return text.isEmpty ? null : text;
+    }
+  }
+  return null;
 }
 
-/// Extracts the text of any element with the given id.
+/// Extracts the text of any label/span/div/td element whose id ends with [id].
 String? elementText(String html, String id) {
-  final match = RegExp(
-    '<(label|span|div|td)[^>]*id="[^"]*${RegExp.escape(id)}"[^>]*>(.*?)</\\1>',
-    dotAll: true,
-  ).firstMatch(html);
-  if (match == null) return null;
-  final text = stripTags(match.group(2)!);
-  return text.isEmpty ? null : text;
+  for (final element in _domRoot(html).querySelectorAll('label, span, div, td')) {
+    if (element.id.endsWith(id)) {
+      final text = _normalizedText(element);
+      return text.isEmpty ? null : text;
+    }
+  }
+  return null;
 }
 
 /// Every `<select>` in [html].
 List<ParsedSelect> selects(String html) {
   final out = <ParsedSelect>[];
-  for (final match in _selectPattern.allMatches(html)) {
-    final attributes = match.group(1)!;
-    final name = _attribute(attributes, 'name') ?? '';
+  for (final select in _domRoot(html).querySelectorAll('select')) {
+    final name = select.attributes['name'] ?? '';
     final options = <ParsedOption>[];
     String? selected;
 
-    for (final optionMatch in _optionPattern.allMatches(match.group(2)!)) {
-      final optionAttributes = optionMatch.group(1)!;
-      final value = _attribute(optionAttributes, 'value');
-      final text = stripTags(optionMatch.group(2)!);
+    for (final option in select.querySelectorAll('option')) {
+      final value = option.attributes['value'];
+      final text = _normalizedText(option);
       final optionValue = value ?? text;
       options.add(ParsedOption(value: optionValue, text: text));
-      if (_attribute(optionAttributes, 'selected') != null &&
-          selected == null) {
+      if (option.attributes.containsKey('selected') && selected == null) {
         selected = optionValue;
       }
     }
@@ -256,19 +345,25 @@ List<ParsedSelect> selectsBySuffix(String html, String suffix) =>
 
 /// The rows of the `<table>` whose id ends with [tableIdSuffix].
 List<ParsedRow> tableRows(String html, String tableIdSuffix) {
-  final table = RegExp(
-    '<table[^>]*id="[^"]*${RegExp.escape(tableIdSuffix)}"[^>]*>(.*?)</table>',
-    dotAll: true,
-  ).firstMatch(html);
+  dom.Element? table;
+  for (final candidate in _domRoot(html).querySelectorAll('table')) {
+    if (candidate.id.endsWith(tableIdSuffix)) {
+      table = candidate;
+      break;
+    }
+  }
   if (table == null) return const [];
 
   final rows = <ParsedRow>[];
-  for (final match in _trPattern.allMatches(table.group(1)!)) {
-    final raw = match.group(1)!;
-    final cells = _tdPattern
-        .allMatches(raw)
-        .map((m) => stripTags(m.group(1)!))
-        .toList();
+  for (final tr in _directTableRows(table)) {
+    final raw = tr.innerHtml;
+    _primeCache(raw, tr);
+    final cells = <String>[];
+    for (final child in tr.children) {
+      if (child.localName == 'td') {
+        cells.add(_normalizedText(child));
+      }
+    }
     rows.add(ParsedRow(cells: cells, raw: raw));
   }
   return rows;
@@ -277,16 +372,16 @@ List<ParsedRow> tableRows(String html, String tableIdSuffix) {
 /// The `<input>` elements inside [html].
 List<ParsedInput> inputs(String html) {
   final out = <ParsedInput>[];
-  for (final match in _inputPattern.allMatches(html)) {
-    final attributes = match.group(1)!;
+  for (final input in _domRoot(html).querySelectorAll('input')) {
+    final attrs = input.attributes;
     out.add(
       ParsedInput(
-        name: _attribute(attributes, 'name') ?? '',
-        id: _attribute(attributes, 'id') ?? '',
-        type: (_attribute(attributes, 'type') ?? 'text').toLowerCase(),
-        value: _attribute(attributes, 'value') ?? '',
-        checked: _attribute(attributes, 'checked') != null,
-        disabled: _attribute(attributes, 'disabled') != null,
+        name: attrs['name'] ?? '',
+        id: attrs['id'] ?? '',
+        type: (attrs['type'] ?? 'text').toLowerCase(),
+        value: attrs['value'] ?? '',
+        checked: attrs.containsKey('checked'),
+        disabled: attrs.containsKey('disabled'),
       ),
     );
   }
@@ -301,26 +396,15 @@ ParsedInput? inputBySuffix(String html, String suffix) {
   return null;
 }
 
-/// Strips tags and collapses whitespace.
+/// Strips tags, decodes entities, and collapses whitespace.
 ///
 /// Handles the Persian text the portal serves, which is RTL and often padded
 /// with non-breaking spaces.
-String stripTags(String html) => html
-    .replaceAll(_htmlTagPattern, ' ')
-    .replaceAll('&nbsp;', ' ')
-    .replaceAll('&amp;', '&')
-    .replaceAll('&quot;', '"')
-    .replaceAll('&#39;', "'")
-    .replaceAll(_whitespacePattern, ' ')
-    .trim();
-
-/// Reads an attribute from a raw tag's attribute string.
-String? _attribute(String attributes, String name) {
-  final match = RegExp(
-    '${RegExp.escape(name)}\\s*=\\s*"([^"]*)"',
-    caseSensitive: false,
-  ).firstMatch(attributes);
-  return match?.group(1);
+String stripTags(String html) {
+  if (!html.contains('<') && !html.contains('&')) {
+    return html.replaceAll(_whitespacePattern, ' ').trim();
+  }
+  return _normalizedText(_domRoot(html));
 }
 
 /// Parses a Rial amount, tolerating separators and Persian digits.

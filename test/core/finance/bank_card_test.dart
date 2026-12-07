@@ -60,6 +60,24 @@ void main() {
       expect(roundtrip.cvv2, equals(card.cvv2));
       expect(roundtrip.savedAt, equals(card.savedAt));
     });
+
+    test('copyWith clears cvv2 only when clearCvv2 is true', () {
+      const card = SavedBankCard(
+        id: 'c1',
+        pan: '6219861012343769',
+        title: 'سامان',
+        cvv2: '321',
+      );
+
+      final renamed = card.copyWith(title: 'کارت جدید');
+      expect(renamed.title, equals('کارت جدید'));
+      expect(renamed.cvv2, equals('321'));
+
+      final cleared = card.copyWith(title: 'بدون رمز', clearCvv2: true);
+      expect(cleared.title, equals('بدون رمز'));
+      expect(cleared.cvv2, isNull);
+      expect(cleared.pan, equals(card.pan));
+    });
   });
 
   group('BankCardStore', () {

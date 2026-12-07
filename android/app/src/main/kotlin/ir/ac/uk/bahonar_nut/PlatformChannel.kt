@@ -136,27 +136,29 @@ class PlatformChannel(
                     result.success(null)
                 }
 
-                "plainReadInt" -> {
-                    val value = preferences.getInt(call.argument<String>("key"), -1)
-                    result.success(if (value == -1) null else value)
-                }
+                "plainReadInt" -> result.success(
+                    PlainStorePrefs.readInt(preferences, call.argument<String>("key")),
+                )
 
                 "plainWriteInt" -> {
-                    preferences.edit()
-                        .putInt(call.argument<String>("key")!!, call.argument<Int>("value")!!)
-                        .apply()
+                    PlainStorePrefs.writeInt(
+                        preferences,
+                        call.argument<String>("key")!!,
+                        call.argument<Number>("value")!!,
+                    )
                     result.success(null)
                 }
 
-                "plainReadBool" -> {
-                    val value = preferences.getBoolean(call.argument<String>("key"), false)
-                    result.success(value)
-                }
+                "plainReadBool" -> result.success(
+                    PlainStorePrefs.readBool(preferences, call.argument<String>("key")),
+                )
 
                 "plainWriteBool" -> {
-                    preferences.edit()
-                        .putBoolean(call.argument<String>("key")!!, call.argument<Boolean>("value")!!)
-                        .apply()
+                    PlainStorePrefs.writeBool(
+                        preferences,
+                        call.argument<String>("key")!!,
+                        call.argument<Boolean>("value")!!,
+                    )
                     result.success(null)
                 }
 
@@ -243,7 +245,7 @@ class PlatformChannel(
                 "scheduleAlarm" -> {
                     alarms.scheduleExact(
                         requestCode = call.argument<Int>("requestCode")!!,
-                        triggerAtMillis = call.argument<Long>("triggerAtMillis")!!,
+                        triggerAtMillis = call.argument<Number>("triggerAtMillis")!!.toLong(),
                         payload = call.argument<String>("payload"),
                     )
                     result.success(null)
@@ -262,7 +264,7 @@ class PlatformChannel(
                 "scheduleHuntAlarm" -> {
                     alarms.scheduleHunt(
                         call.argument<String>("accountId")!!,
-                        call.argument<Long>("triggerAtMillis")!!,
+                        call.argument<Number>("triggerAtMillis")!!.toLong(),
                     )
                     result.success(null)
                 }
@@ -343,6 +345,10 @@ class PlatformChannel(
 
                 "openUrl" -> {
                     val url = call.argument<String>("url") ?: ""
+                    if (!ExternalUrlPolicy.isAllowed(url)) {
+                        result.error("INVALID_URL", "Only http/https URLs are allowed", null)
+                        return
+                    }
                     val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }

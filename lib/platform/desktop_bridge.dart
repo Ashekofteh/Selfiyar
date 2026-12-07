@@ -12,17 +12,26 @@ import 'package:flutter/services.dart';
 
 import '../core/meal/models.dart';
 import '../core/shared/platform_stores.dart';
+import 'desktop_crypto.dart';
 import 'desktop_stores.dart';
 import 'platform_bridge.dart';
+import 'url_launcher.dart';
 
 /// Desktop implementation of [PlatformBridge].
 class DesktopPlatformBridge extends PlatformBridge {
-  DesktopPlatformBridge({Directory? storageDirectory})
-    : _plainStore = FilePlainStore(directory: storageDirectory),
-      _secureStore = FileSecureStore(directory: storageDirectory);
+  DesktopPlatformBridge({
+    Directory? storageDirectory,
+    DesktopKeyProvider? keyProvider,
+    this.processRunner,
+  }) : _plainStore = FilePlainStore(directory: storageDirectory),
+       _secureStore = FileSecureStore(
+         directory: storageDirectory,
+         keyProvider: keyProvider,
+       );
 
   final PlainStore _plainStore;
   final FileSecureStore _secureStore;
+  final ExternalProcessRunner? processRunner;
 
   final Map<int, Timer> _scheduledAlarms = {};
   final Map<AccountId, Timer> _scheduledHuntAlarms = {};
@@ -122,18 +131,14 @@ class DesktopPlatformBridge extends PlatformBridge {
 
   @override
   Future<void> openUrl(String url) async {
-    try {
-      if (Platform.isWindows) {
-        await Process.run('cmd', ['/c', 'start', '', url]);
-      } else if (Platform.isMacOS) {
-        await Process.run('open', [url]);
-      } else if (Platform.isLinux) {
-        await Process.run('xdg-open', [url]);
-      } else {
-        await Clipboard.setData(ClipboardData(text: url));
-      }
-    } catch (_) {
-      await Clipboard.setData(ClipboardData(text: url));
+    final uri = validateExternalUrl(url);
+    if (uri == null) return;
+    final launched = await launchExternalUrl(
+      uri.toString(),
+      runner: processRunner,
+    );
+    if (!launched) {
+      await Clipboard.setData(ClipboardData(text: uri.toString()));
     }
   }
 

@@ -10,16 +10,16 @@
 [![Platform Support](https://img.shields.io/badge/Platform-Android%20%7C%20iOS%20%7C%20Windows%20%7C%20macOS%20%7C%20Linux-3b82f6?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Ashekofteh/Selfiyar/releases)
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.x-0175C2?style=for-the-badge&logo=dart&logoColor=white)](https://dart.dev)
-[![Tests Passing](https://img.shields.io/badge/Tests-1101%2F1101%20Passed-10b981?style=for-the-badge&logo=checkmarx&logoColor=white)](https://github.com/Ashekofteh/Selfiyar/actions)
+[![Tests Passing](https://img.shields.io/badge/Tests-1699%2F1699%20Passed-10b981?style=for-the-badge&logo=checkmarx&logoColor=white)](https://github.com/Ashekofteh/Selfiyar/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=for-the-badge)](LICENSE)
 
 <br/>
 
-[📱 دانلود اندروید](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5.apk) &bull;
-[🍏 دانلود آی‌او‌اس (iOS)](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-ios.ipa) &bull;
-[🪟 دانلود ویندوز](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-windows-x64.zip) &bull;
-[🍎 دانلود مک‌اواس](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-macos.zip) &bull;
-[🐧 دانلود لینوکس](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-linux-x64.tar.gz) &bull;
+[📱 دانلود اندروید](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0.apk) &bull;
+[🍏 دانلود آی‌او‌اس (iOS)](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0-ios.ipa) &bull;
+[🪟 دانلود ویندوز](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0-windows-x64.zip) &bull;
+[🍎 دانلود مک‌اواس](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0-macos.zip) &bull;
+[🐧 دانلود لینوکس](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0-linux-x64.tar.gz) &bull;
 [✨ قابلیت‌های کلیدی](#features) &bull;
 [📸 تصاویر](#screenshots) &bull;
 [🏗️ معماری](#architecture) &bull;
@@ -41,14 +41,14 @@
 
 | پلتفرم | فایل دانلودی | توضیحات و پیش‌نیاز | وضعیت |
 | :--- | :--- | :--- | :---: |
-| 📱 **اندروید (Android)** | [**`selfiyar-v3.0.5.apk`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5.apk) | اندروید ۸.۰ به بالا (امضای رسمی با کلید دائمی) | [![Release](https://img.shields.io/badge/APK-Ready-success?style=flat-square)](#) |
-| 🍏 **آی‌او‌اس (iOS IPA)** | [**`selfiyar-v3.0.5-ios.ipa`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-ios.ipa) | آیفون و آیپد (نصب با Sideloadly / AltStore / استورها) | [![Release](https://img.shields.io/badge/IPA-Ready-silver?style=flat-square)](#) |
-| 🪟 **ویندوز (Windows x64)** | [**`selfiyar-v3.0.5-windows-x64.zip`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-windows-x64.zip) | ویندوز ۱۰ و ۱۱ نسخه ۶۴ بیتی (Portable) | [![Release](https://img.shields.io/badge/ZIP-Ready-blue?style=flat-square)](#) |
-| 🍎 **مک‌اواس (macOS)** | [**`selfiyar-v3.0.5-macos.zip`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-macos.zip) | مک‌اواس ۱۲+ (Apple Silicon و Intel) | [![Release](https://img.shields.io/badge/ZIP-Ready-purple?style=flat-square)](#) |
-| 🐧 **لینوکس (Linux x64)** | [**`selfiyar-v3.0.5-linux-x64.tar.gz`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-linux-x64.tar.gz) | توزیع‌های ۶۴ بیتی لینوکس (Portable Bundle) | [![Release](https://img.shields.io/badge/TAR.GZ-Ready-orange?style=flat-square)](#) |
+| 📱 **اندروید (Android)** | [**`selfiyar-v4.0.0.apk`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0.apk) | اندروید ۸.۰ به بالا (امضای رسمی با کلید دائمی) | [![Release](https://img.shields.io/badge/APK-Ready-success?style=flat-square)](#) |
+| 🍏 **آی‌او‌اس (iOS IPA)** | [**`selfiyar-v4.0.0-ios.ipa`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0-ios.ipa) | آیفون و آیپد (نصب با Sideloadly / AltStore / استورها) | [![Release](https://img.shields.io/badge/IPA-Ready-silver?style=flat-square)](#) |
+| 🪟 **ویندوز (Windows x64)** | [**`selfiyar-v4.0.0-windows-x64.zip`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0-windows-x64.zip) | ویندوز ۱۰ و ۱۱ نسخه ۶۴ بیتی (Portable) | [![Release](https://img.shields.io/badge/ZIP-Ready-blue?style=flat-square)](#) |
+| 🍎 **مک‌اواس (macOS)** | [**`selfiyar-v4.0.0-macos.zip`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0-macos.zip) | مک‌اواس ۱۲+ (Apple Silicon و Intel) | [![Release](https://img.shields.io/badge/ZIP-Ready-purple?style=flat-square)](#) |
+| 🐧 **لینوکس (Linux x64)** | [**`selfiyar-v4.0.0-linux-x64.tar.gz`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0-linux-x64.tar.gz) | توزیع‌های ۶۴ بیتی لینوکس (Portable Bundle) | [![Release](https://img.shields.io/badge/TAR.GZ-Ready-orange?style=flat-square)](#) |
 
 > [!TIP]
-> **راهنمای نصب نسخه iOS:** فایل `selfiyar-v3.0.5-ios.ipa` را دانلود کرده و به آسانی از طریق ابزار رایگان [**Sideloadly**](https://sideloadly.io/) (در ویندوز یا مک) یا [**AltStore**](https://altstore.io/) با وارد کردن اپل‌آیدی شخصی روی آیفون نصب نمایید. همچنین این فایل در استورهای ایرانی iOS (سیبچه، سیب‌اپ، اناردونی) قابل بارگذاری و نصب مستقیم است.
+> **راهنمای نصب نسخه iOS:** فایل `selfiyar-v4.0.0-ios.ipa` را دانلود کرده و به آسانی از طریق ابزار رایگان [**Sideloadly**](https://sideloadly.io/) (در ویندوز یا مک) یا [**AltStore**](https://altstore.io/) با وارد کردن اپل‌آیدی شخصی روی آیفون نصب نمایید. همچنین این فایل در استورهای ایرانی iOS (سیبچه، سیب‌اپ، اناردونی) قابل بارگذاری و نصب مستقیم است.
 
 > [!NOTE]
 > **شفافیت و سلامت امنیتی فایل‌ها:** تمامی بسته‌های دانلودی سِلفیار به صورت ایزوله توسط پایپ‌لاین ابری GitHub Actions از سورس‌کد پروژه کامپایل شده‌اند. گزارش سلامت و اسکن زنده بیش از ۷۰ آنتی‌ویروس معتبر جهانی در **[VirusTotal](https://www.virustotal.com/gui/file/2d72dc1dc867efe7c6025cbeddd8a95f695c8800043c00f9a14fa4bc5e89b983)** و کد هش SHA-256 همه فایل‌ها در صفحه انتشار هر نسخه قابل مشاهده و اعتبارسنجی است.
@@ -165,13 +165,13 @@ flowchart TD
 
     subgraph Adapter ["لایه انطباق سامانه (Adapter & Parsing)"]
         CullinanClient["CullinanPortalClient\nASP.NET WebForms Flow Engine"]
-        CullinanParser["CullinanParser & HTML Tools\nOptimized Compiled Regex Parsers"]
+        CullinanParser["CullinanParser & HTML Tools\nDOM HTML Parser (package:html) & Page Parsers"]
         CaptchaSolver["CaptchaSolver\nOn-device 100% Image Recognition"]
     end
 
     subgraph Platform ["لایه پلتفرم و زیرساخت (Platform & Hardware)"]
         Transport["PortalTransport & CookieJarStore\nConnection Pooling & Rate Budget"]
-        Security["SecureStore & AES-256-GCM\nAndroid Keystore / Encrypted Storage"]
+        Security["SecureStore & AES-256-GCM\nAndroid Keystore / iOS Keychain / Desktop Vault"]
         NativeService["Native Platform Layer\n(AlarmScheduler, HuntService, AppUpdateService, Desktop Support)"]
     end
 
@@ -182,7 +182,7 @@ flowchart TD
 ```
 
 ### 🔒 امنیت و حریم خصوصی (Privacy & Security First)
-- **رمزنگاری سخت‌افزاری:** کلیه گذرواژه‌ها و شماره کارت‌ها با استفاده از الگوریتم **AES-256-GCM** ذخیره شده و هرگز در فایل‌های متنی ساده قرار نمی‌گیرند.
+- **رمزنگاری سخت‌افزاری و بومی در همه پلتفرم‌ها:** گذرواژه‌ها و اطلاعات کارت‌های بانکی در اندروید با **Android Keystore + AES-256-GCM**، در iOS درون **iOS Keychain** (همراه با Face ID / Touch ID)، و در دسکتاپ با **AES-256-GCM** و حفاظت کلید توسط سیستم‌عامل (**Windows DPAPI**، **macOS Keychain** و **Linux Secret Service**) ذخیره می‌شوند.
 - **ارتباط ایزوله کوکی‌ها:** هر حساب کاربری در کانتینر کوکی مستقل (`CookieJarStore`) نگهداری می‌شود و هیچ تداخل یا نشت نشستی میان حساب‌ها وجود ندارد.
 - **ترافیک مستقیم دانشگاه:** کلیه درخواست‌ها مستقیماً و منحصراً میان دستگاه دانشجو و سرورهای رسمی دانشگاه (`nut.uk.ac.ir`) رد و بدل می‌شوند؛ هیچ سرور واسط یا سرور پروکسی وجود ندارد.
 

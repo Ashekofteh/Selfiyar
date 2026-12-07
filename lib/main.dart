@@ -49,6 +49,9 @@ class SelfiyarApp extends StatefulWidget {
 class _SelfiyarAppState extends State<SelfiyarApp> {
   late final AppServices _services;
   late final AppState _state;
+  late final ThemeData _lightTheme = buildLightTheme();
+  late final ThemeData _darkTheme = buildDarkTheme();
+  bool _disposed = false;
 
   @override
   void initState() {
@@ -71,6 +74,7 @@ class _SelfiyarAppState extends State<SelfiyarApp> {
       // instance here would leave every one of them looking at an empty store.
       mealStore: _services.mealStore.store,
       menuStore: _services.menuStore.store,
+      diagLog: _services.diagLog,
       clock: _services.clock,
     );
 
@@ -82,14 +86,30 @@ class _SelfiyarAppState extends State<SelfiyarApp> {
 
     // The mirror is restored before anything reads it, so the app can answer
     // "what am I collecting" with no network — which is the whole point of
-    // the offline-first design. Like the load above, these are deliberate
-    // fire-and-forget calls so the first frame never waits on disk.
-    unawaited(_services.mealStore.restore().then((_) => _state.mealsChanged()));
-    unawaited(_services.menuStore.restore());
+    // the offline-first design. Like the load above, this is a deliberate
+    // fire-and-forget call so the first frame never waits on disk; `HomeShell`
+    // owns the menu store restore.
+    unawaited(
+      _services.mealStore.restore().then(
+        (_) {
+          if (!_disposed && mounted) {
+            _state.mealsChanged();
+          }
+        },
+        onError: (Object error, StackTrace _) {
+          _services.diagLog.record(
+            area: 'startup',
+            code: 'meal_store_restore_failed',
+            detail: error.runtimeType.toString(),
+          );
+        },
+      ),
+    );
   }
 
   @override
   void dispose() {
+    _disposed = true;
     _state.dispose();
     _services.dispose();
     super.dispose();
@@ -97,14 +117,14 @@ class _SelfiyarAppState extends State<SelfiyarApp> {
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: _state,
-      builder: (context, _) => MaterialApp(
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: _state.themeModeListenable,
+      builder: (context, themeMode, child) => MaterialApp(
         title: 'سِلفیار',
         debugShowCheckedModeBanner: false,
-        theme: buildLightTheme(),
-        darkTheme: buildDarkTheme(),
-        themeMode: _state.themeMode,
+        theme: _lightTheme,
+        darkTheme: _darkTheme,
+        themeMode: themeMode,
         // Persian is right-to-left, and the layout must follow: an RTL app with an
         // LTR layout mirrors the navigation bar, the back gesture and the text
         // alignment, which is not a detail.
@@ -115,8 +135,9 @@ class _SelfiyarAppState extends State<SelfiyarApp> {
           GlobalWidgetsLocalizations.delegate,
           GlobalCupertinoLocalizations.delegate,
         ],
-        home: HomeShell(state: _state, services: _services),
+        home: child,
       ),
+      child: HomeShell(state: _state, services: _services),
     );
   }
 }

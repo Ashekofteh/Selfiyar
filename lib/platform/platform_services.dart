@@ -23,6 +23,8 @@ import '../core/finance/bank_card_store.dart';
 import '../core/hunt/hunt_store.dart';
 import '../core/meal/local_meal_store.dart';
 import '../core/meal/local_menu_store.dart';
+import '../core/shared/app_version.dart';
+import '../core/shared/diag_log.dart';
 import 'connectivity_service.dart';
 import '../core/shared/platform_stores.dart';
 import '../core/portal/portal.dart';
@@ -57,25 +59,32 @@ class AppServices {
     this.transport,
     ConnectivityService? connectivity,
     StreamController<List<PortalMessage>>? portalMessagesController,
+    DiagLog? diagLog,
+    DateTime Function()? now,
   }) : connectivity =
            connectivity ?? ConnectivityService(checkHost: () async => true),
        _portalMessagesController =
            portalMessagesController ??
-           StreamController<List<PortalMessage>>.broadcast();
+           StreamController<List<PortalMessage>>.broadcast(),
+       diagLog =
+           diagLog ??
+           DiagLog(now: now == null ? null : () => now().toUtc()),
+       _now = now;
 
-  /// Builds the real services, backed by the Android platform.
-  factory AppServices.forAndroid({
-    PlatformBridge? bridge,
+  static AppServices _build({
+    required PlatformBridge bridge,
     DateTime Function()? now,
+    DiagLog? diagLog,
   }) {
-    final theBridge = bridge ?? PlatformBridge();
-    final clock = SyncedServerClock();
+    final nowUtc = now == null ? null : () => now().toUtc();
+    final log = diagLog ?? DiagLog(now: nowUtc);
+    final clock = SyncedServerClock(localNowUtc: nowUtc);
     // The ledger is the record of what the app asked the portal for. It is
     // created here and given to the transport, so it counts every request —
     // and the engine reads the same one, so the hunt's budget is measured in
     // the requests the portal actually saw rather than in the polls the app
     // believes it made.
-    final requests = RequestLedger();
+    final requests = RequestLedger(now: nowUtc);
     final connectivity = ConnectivityService(enablePeriodicProbe: true);
     // The transport carries the clock so every response can sync it: the
     // portal's `Date` header rides along on the reads the app was making
@@ -86,10 +95,16 @@ class AppServices {
       ledger: requests,
       onConnectivityFeedback: (online) =>
           online ? connectivity.markOnline() : connectivity.markOffline(),
+      onTlsFailure: (diagnostic) => log.record(
+        area: 'tls',
+        code: 'cert_rejected',
+        detail: diagnostic.toDiagnosticSummary(),
+      ),
     );
     final portalMessages = StreamController<List<PortalMessage>>.broadcast();
     final client = CullinanPortalClient(
       transport: transport,
+      now: nowUtc,
       onPortalMessagesRead: (messages) {
         if (messages.isNotEmpty && !portalMessages.isClosed) {
           portalMessages.add(messages);
@@ -102,11 +117,11 @@ class AppServices {
     // requests, and two overlapping ones would work against a chain the other
     // has already moved along.
     final portal = SerialisedPortalClient(client);
-    final credentialStore = theBridge.credentialStore;
-    final plainStore = theBridge.plainStore;
+    final credentialStore = bridge.credentialStore;
+    final plainStore = bridge.plainStore;
 
     return AppServices(
-      bridge: theBridge,
+      bridge: bridge,
       client: portal,
       sessions: SessionManager(
         client: portal,
@@ -124,72 +139,60 @@ class AppServices {
       transport: transport,
       connectivity: connectivity,
       portalMessagesController: portalMessages,
+      diagLog: log,
+      now: now,
     );
   }
+
+  /// Builds the real services, backed by the Android platform.
+  factory AppServices.forAndroid({
+    PlatformBridge? bridge,
+    DateTime Function()? now,
+    DiagLog? diagLog,
+  }) => _build(
+    bridge: bridge ?? PlatformBridge(),
+    now: now,
+    diagLog: diagLog,
+  );
 
   /// Builds the real services for Desktop platforms (Windows, macOS, Linux).
   factory AppServices.forDesktop({
     DesktopPlatformBridge? bridge,
     Directory? storageDirectory,
     DateTime Function()? now,
-  }) {
-    final theBridge =
-        bridge ?? DesktopPlatformBridge(storageDirectory: storageDirectory);
-    final clock = SyncedServerClock();
-    final requests = RequestLedger();
-    final connectivity = ConnectivityService(enablePeriodicProbe: true);
-    final transport = PortalTransport(
-      baseUri: Uri.parse(portalBaseUrl),
-      clock: clock,
-      ledger: requests,
-      onConnectivityFeedback: (online) =>
-          online ? connectivity.markOnline() : connectivity.markOffline(),
-    );
-    final portalMessages = StreamController<List<PortalMessage>>.broadcast();
-    final client = CullinanPortalClient(
-      transport: transport,
-      onPortalMessagesRead: (messages) {
-        if (messages.isNotEmpty && !portalMessages.isClosed) {
-          portalMessages.add(messages);
-        }
-      },
-    );
-    final portal = SerialisedPortalClient(client);
-    final credentialStore = theBridge.credentialStore;
-    final plainStore = theBridge.plainStore;
+    DiagLog? diagLog,
+  }) => _build(
+    bridge:
+        bridge ?? DesktopPlatformBridge(storageDirectory: storageDirectory),
+    now: now,
+    diagLog: diagLog,
+  );
 
-    return AppServices(
-      bridge: theBridge,
-      client: portal,
-      sessions: SessionManager(
-        client: portal,
-        store: PlatformSessionStore(
-          secureStore: credentialStore,
-          plainStore: plainStore,
-        ),
-        solver: _SolverAdapter(CaptchaSolver()),
-        clock: clock,
-      ),
-      credentialStore: credentialStore,
-      plainStore: plainStore,
-      clock: clock,
-      requests: requests,
-      transport: transport,
-      connectivity: connectivity,
-      portalMessagesController: portalMessages,
-    );
-  }
+  /// Builds the real services, backed by the native iOS platform bridge
+  /// (Keychain, UserDefaults, LAContext biometrics, WKHTTPCookieStore, UNUserNotificationCenter).
+  factory AppServices.forIos({
+    PlatformBridge? bridge,
+    DateTime Function()? now,
+    DiagLog? diagLog,
+  }) => _build(
+    bridge: bridge ?? PlatformBridge(),
+    now: now,
+    diagLog: diagLog,
+  );
 
   /// Automatically selects the correct service implementation based on the host platform.
-  factory AppServices.forCurrentPlatform({DateTime Function()? now}) {
-    if (!kIsWeb &&
-        (Platform.isWindows ||
-            Platform.isMacOS ||
-            Platform.isLinux ||
-            Platform.isIOS)) {
-      return AppServices.forDesktop(now: now);
+  factory AppServices.forCurrentPlatform({
+    DateTime Function()? now,
+    DiagLog? diagLog,
+  }) {
+    if (!kIsWeb && Platform.isIOS) {
+      return AppServices.forIos(now: now, diagLog: diagLog);
     }
-    return AppServices.forAndroid(now: now);
+    if (!kIsWeb &&
+        (Platform.isWindows || Platform.isMacOS || Platform.isLinux)) {
+      return AppServices.forDesktop(now: now, diagLog: diagLog);
+    }
+    return AppServices.forAndroid(now: now, diagLog: diagLog);
   }
 
   final PlatformBridge bridge;
@@ -208,7 +211,18 @@ class AppServices {
   /// risk. Null only in a test that has no transport.
   final RequestLedger? requests;
   final PortalTransport? transport;
+  final DiagLog diagLog;
+  final DateTime Function()? _now;
   final StreamController<List<PortalMessage>> _portalMessagesController;
+
+  /// Formats a PII-free diagnostic report (including any rejected TLS summary)
+  /// suitable for bug reports.
+  String buildDiagnosticReport() => diagLog.formatReport(
+    appVersion: kAppVersion,
+    buildNumber: kAppBuildNumber,
+    platform: kIsWeb ? 'web' : Platform.operatingSystem,
+    tlsSummary: transport?.lastTlsFailure?.toDiagnosticSummary(),
+  );
 
   /// Broadcast stream of mandatory announcements opened from `MyMessage.aspx`
   /// while unlocking gated portal accounts.
@@ -232,7 +246,8 @@ class AppServices {
   }
 
   /// The app update coordinator.
-  AppUpdateService get updates => AppUpdateService(plainStore: plainStore);
+  AppUpdateService get updates =>
+      AppUpdateService(plainStore: plainStore, now: _now);
 
   /// The account list, persisted in the plain store.
   AccountStore get accountStore => PreferencesAccountStore(plainStore);
@@ -261,10 +276,20 @@ class AppServices {
   /// holder (and a fresh store inside it) on every call, which left the
   /// reservations screen and the reminders permanently empty: the sync filled
   /// one store and the readers looked at another.
-  late final LocalMealStoreHolder mealStore = LocalMealStoreHolder(plainStore, clock);
+  late final LocalMealStoreHolder mealStore = LocalMealStoreHolder(
+    plainStore,
+    clock,
+    _now,
+    diagLog,
+  );
 
   /// The local mirror of bookable weekly menus.
-  late final LocalMenuStoreHolder menuStore = LocalMenuStoreHolder(plainStore, clock);
+  late final LocalMenuStoreHolder menuStore = LocalMenuStoreHolder(
+    plainStore,
+    clock,
+    _now,
+    diagLog,
+  );
 
   /// The hunt configuration, persisted in the plain store.
   HuntConfigStore get huntConfigStore => PreferencesHuntConfigStore(plainStore);
@@ -294,6 +319,7 @@ class AppServices {
     mealStore: mealStore.store,
     successStore: huntSuccessStore,
     onPersistMealStore: () => mealStore.persist(),
+    diagLog: diagLog,
   );
 
   /// The hunt's schedule: arms the wake-up that starts the hunt by itself.
@@ -360,14 +386,21 @@ class _SolverAdapter implements ChallengeSolver {
 /// layer. The holder is the seam: one object owning both halves, so a caller
 /// cannot accidentally hold a store that is not the persisted one.
 class LocalMealStoreHolder {
-  LocalMealStoreHolder(this._store, [this._clock]);
+  LocalMealStoreHolder(
+    this._store, [
+    this._clock,
+    DateTime Function()? now,
+    this._diagLog,
+  ]) : _nowFn = now;
 
   final PlainStore _store;
   final ServerClock? _clock;
+  final DateTime Function()? _nowFn;
+  final DiagLog? _diagLog;
 
   DateTime _now() => (_clock != null && _clock.isSynced)
       ? _clock.portalTodayUtc
-      : DateTime.now().toUtc();
+      : (_nowFn?.call() ?? DateTime.now()).toUtc();
 
   /// The in-memory store the app uses.
   ///
@@ -389,8 +422,13 @@ class LocalMealStoreHolder {
     try {
       store.replaceAll(decodeMealList(raw));
       store.prune(_now());
-    } catch (_) {
+    } catch (e) {
       // A corrupt cache is not worth surfacing: the next sync fills it again.
+      _diagLog?.record(
+        area: 'storage',
+        code: 'meal_cache_corrupt',
+        detail: e.runtimeType.toString(),
+      );
     }
   }
 
@@ -410,14 +448,21 @@ class LocalMealStoreHolder {
 /// Holds the **one** [LocalMenuStore] the app shares, and keeps it and the
 /// disk copy in step.
 class LocalMenuStoreHolder {
-  LocalMenuStoreHolder(this._store, [this._clock]);
+  LocalMenuStoreHolder(
+    this._store, [
+    this._clock,
+    DateTime Function()? now,
+    this._diagLog,
+  ]) : _nowFn = now;
 
   final PlainStore _store;
   final ServerClock? _clock;
+  final DateTime Function()? _nowFn;
+  final DiagLog? _diagLog;
 
   DateTime _now() => (_clock != null && _clock.isSynced)
       ? _clock.portalTodayUtc
-      : DateTime.now().toUtc();
+      : (_nowFn?.call() ?? DateTime.now()).toUtc();
 
   /// The in-memory store the app uses.
   late final LocalMenuStore store = LocalMenuStore();
@@ -436,8 +481,13 @@ class LocalMenuStoreHolder {
           store.replaceAllByAccount(decoded);
           restoredScoped = true;
         }
-      } catch (_) {
+      } catch (e) {
         // Discard corrupt cache
+        _diagLog?.record(
+          area: 'storage',
+          code: 'menu_cache_corrupt',
+          detail: e.runtimeType.toString(),
+        );
       }
     }
 
@@ -446,8 +496,13 @@ class LocalMenuStoreHolder {
       if (raw != null && raw.isNotEmpty) {
         try {
           store.replaceAll(decodeMenuList(raw));
-        } catch (_) {
+        } catch (e) {
           // Discard corrupt cache
+          _diagLog?.record(
+            area: 'storage',
+            code: 'menu_cache_corrupt',
+            detail: e.runtimeType.toString(),
+          );
         }
       }
     }

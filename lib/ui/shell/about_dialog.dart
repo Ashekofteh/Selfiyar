@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/shared/app_version.dart';
 import '../../core/shared/persian.dart';
@@ -66,11 +67,45 @@ class _AboutSelfiyarDialogState extends State<_AboutSelfiyarDialog> {
   Future<void> _openLink(String url, String title) async {
     try {
       await widget.services.bridge.openUrl(url);
-    } catch (_) {
+    } catch (e) {
+      widget.services.diagLog.record(
+        area: 'about',
+        code: 'open_link_failed',
+        detail: e.runtimeType.toString(),
+      );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('امکان باز کردن خودکار لینک وجود نداشت: $url'),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _copyDiagnosticReport() async {
+    try {
+      final report = widget.services.buildDiagnosticReport();
+      await Clipboard.setData(ClipboardData(text: report));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'گزارش تشخیصی بدون اطلاعات شخصی در کلیپ‌بورد کپی شد.',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      widget.services.diagLog.record(
+        area: 'about',
+        code: 'copy_diag_report_failed',
+        detail: e.runtimeType.toString(),
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('امکان کپی گزارش تشخیصی وجود نداشت.'),
           ),
         );
       }
@@ -198,6 +233,13 @@ class _AboutSelfiyarDialogState extends State<_AboutSelfiyarDialog> {
                   subtitle: 'ثبت خطاها و پیشنهادات در GitHub Issues',
                   onTap: () =>
                       _openLink(kGitHubIssuesUrl, 'گزارش مشکل در گیت‌هاب'),
+                ),
+                _buildInfoTile(
+                  icon: Icons.fact_check_outlined,
+                  title: 'کپی گزارش تشخیصی',
+                  subtitle:
+                      'کپی اطلاعات فنی بدون داده‌های شخصی برای ارسال در گیت‌هاب',
+                  onTap: _copyDiagnosticReport,
                 ),
 
                 const SizedBox(height: 12),

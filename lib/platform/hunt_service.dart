@@ -28,6 +28,7 @@ import '../core/meal/meal_invariant.dart' show MealSource;
 import '../core/meal/models.dart';
 import '../core/hunt/snipe.dart';
 import '../core/hunt/snipe_engine.dart';
+import '../core/shared/diag_log.dart';
 import 'notification_ids.dart';
 import 'platform_bridge.dart';
 
@@ -41,6 +42,7 @@ class HuntService {
     this.successStore,
     this.onOutcome,
     this.onPersistMealStore,
+    this.diagLog,
   });
 
   final PlatformBridge bridge;
@@ -50,6 +52,7 @@ class HuntService {
   final HuntSuccessStore? successStore;
   final Future<void> Function(AccountId accountId, bool success)? onOutcome;
   final Future<void> Function()? onPersistMealStore;
+  final DiagLog? diagLog;
 
   /// The active hunts tracked by account id for reliable multi-account cleanup.
   final Set<AccountId> _activeHunts = {};
@@ -101,14 +104,26 @@ class HuntService {
     await _releaseService(accountId);
     try {
       await bridge.cancelHuntAlarm(accountId);
-    } catch (_) {}
+    } catch (e) {
+      diagLog?.record(
+        area: 'hunt',
+        code: 'stop_cancel_alarm_failed',
+        detail: e.runtimeType.toString(),
+      );
+    }
     if (configStore != null) {
       try {
         final current = await configStore!.load(accountId);
         if (current != null && current.enabled) {
           await configStore!.save(accountId, current.copyWith(enabled: false));
         }
-      } catch (_) {}
+      } catch (e) {
+        diagLog?.record(
+          area: 'hunt',
+          code: 'stop_disable_config_failed',
+          detail: e.runtimeType.toString(),
+        );
+      }
     }
   }
 
@@ -138,7 +153,13 @@ class HuntService {
     // The hunt MUST stop and be disabled after successful or unsuccessful hunt
     try {
       await bridge.cancelHuntAlarm(accountId);
-    } catch (_) {}
+    } catch (e) {
+      diagLog?.record(
+        area: 'hunt',
+        code: 'outcome_cancel_alarm_failed',
+        detail: e.runtimeType.toString(),
+      );
+    }
 
     if (configStore != null) {
       try {
@@ -146,13 +167,25 @@ class HuntService {
         if (current != null && current.enabled) {
           await configStore!.save(accountId, current.copyWith(enabled: false));
         }
-      } catch (_) {}
+      } catch (e) {
+        diagLog?.record(
+          area: 'hunt',
+          code: 'outcome_disable_config_failed',
+          detail: e.runtimeType.toString(),
+        );
+      }
     }
 
     if (onOutcome != null) {
       try {
         await onOutcome!(accountId, isSuccess);
-      } catch (_) {}
+      } catch (e) {
+        diagLog?.record(
+          area: 'hunt',
+          code: 'outcome_callback_failed',
+          detail: e.runtimeType.toString(),
+        );
+      }
     }
   }
 
@@ -163,8 +196,13 @@ class HuntService {
   Future<void> _releaseService([AccountId? accountId]) async {
     try {
       await bridge.stopHuntService(accountId: accountId);
-    } catch (_) {
+    } catch (e) {
       // The service releases itself when the process ends anyway.
+      diagLog?.record(
+        area: 'hunt',
+        code: 'release_service_failed',
+        detail: e.runtimeType.toString(),
+      );
     }
   }
 }
@@ -184,6 +222,7 @@ class HuntNotifier implements HuntOutcomeListener {
     this.onPersistMealStore,
     this.onClaimedCallback,
     this.onEndedCallback,
+    this.diagLog,
   });
 
   final HuntService service;
@@ -195,6 +234,9 @@ class HuntNotifier implements HuntOutcomeListener {
   final Future<void> Function(Listing listing, Reservation reservation)?
   onClaimedCallback;
   final Future<void> Function(SnipeState state, String reason)? onEndedCallback;
+  final DiagLog? diagLog;
+
+  DiagLog? get _log => diagLog ?? service.diagLog;
 
   @override
   Future<void> onClaimed({
@@ -218,13 +260,25 @@ class HuntNotifier implements HuntOutcomeListener {
             priceRial: listing.option.priceRial,
           ),
         );
-      } catch (_) {}
+      } catch (e) {
+        _log?.record(
+          area: 'hunt',
+          code: 'claimed_meal_put_failed',
+          detail: e.runtimeType.toString(),
+        );
+      }
       try {
         final persist = onPersistMealStore ?? service.onPersistMealStore;
         if (persist != null) {
           await persist();
         }
-      } catch (_) {}
+      } catch (e) {
+        _log?.record(
+          area: 'hunt',
+          code: 'claimed_meal_persist_failed',
+          detail: e.runtimeType.toString(),
+        );
+      }
     }
 
     final successes = successStore ?? service.successStore;
@@ -241,7 +295,13 @@ class HuntNotifier implements HuntOutcomeListener {
             claimedAt: DateTime.now().toUtc(),
           ),
         );
-      } catch (_) {}
+      } catch (e) {
+        _log?.record(
+          area: 'hunt',
+          code: 'claimed_success_save_failed',
+          detail: e.runtimeType.toString(),
+        );
+      }
     }
 
     final notification = composeHuntSuccess(
@@ -272,13 +332,25 @@ class HuntNotifier implements HuntOutcomeListener {
         if (current != null && current.enabled) {
           await store.save(accountId, current.copyWith(enabled: false));
         }
-      } catch (_) {}
+      } catch (e) {
+        _log?.record(
+          area: 'hunt',
+          code: 'claimed_disable_config_failed',
+          detail: e.runtimeType.toString(),
+        );
+      }
     }
 
     if (onClaimedCallback != null) {
       try {
         await onClaimedCallback!(listing, reservation);
-      } catch (_) {}
+      } catch (e) {
+        _log?.record(
+          area: 'hunt',
+          code: 'claimed_callback_failed',
+          detail: e.runtimeType.toString(),
+        );
+      }
     }
 
     await service.reportOutcome(
@@ -310,13 +382,25 @@ class HuntNotifier implements HuntOutcomeListener {
         if (current != null && current.enabled) {
           await store.save(accountId, current.copyWith(enabled: false));
         }
-      } catch (_) {}
+      } catch (e) {
+        _log?.record(
+          area: 'hunt',
+          code: 'ended_disable_config_failed',
+          detail: e.runtimeType.toString(),
+        );
+      }
     }
 
     if (onEndedCallback != null) {
       try {
         await onEndedCallback!(state, reason);
-      } catch (_) {}
+      } catch (e) {
+        _log?.record(
+          area: 'hunt',
+          code: 'ended_callback_failed',
+          detail: e.runtimeType.toString(),
+        );
+      }
     }
 
     await service.reportOutcome(

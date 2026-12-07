@@ -55,6 +55,7 @@ import '../core/portal/preflight.dart';
 import '../core/hunt/snipe.dart';
 import '../core/hunt/snipe_engine.dart';
 import '../core/shared/persian.dart' show formatPersianDate;
+import '../core/shared/time.dart';
 import '../platform/hunt_service.dart';
 import '../platform/notification_ids.dart';
 import '../platform/platform_bridge.dart';
@@ -170,32 +171,41 @@ Future<void> runHeadlessHunt(AccountId accountId) async {
     return;
   }
 
-  // The listener must be in place before the hunt starts: the purchase
-  // notification is posted from it, and a hunt that wins in its first second
-  // must not find the listener missing.
-  services.engine.setListener(
-    _ruleId(accountId),
-    HuntNotifier(
-      service: services.hunts,
-      accountId: accountId,
-      configStore: services.huntConfigStore,
-      mealStore: services.mealStore.store,
-      successStore: services.huntSuccessStore,
-      onPersistMealStore: () => services.mealStore.persist(),
-    ),
-  );
+  try {
+    // The listener must be in place before the hunt starts: the purchase
+    // notification is posted from it, and a hunt that wins in its first second
+    // must not find the listener missing.
+    services.engine.setListener(
+      _ruleId(accountId),
+      HuntNotifier(
+        service: services.hunts,
+        accountId: accountId,
+        configStore: services.huntConfigStore,
+        mealStore: services.mealStore.store,
+        successStore: services.huntSuccessStore,
+        onPersistMealStore: () => services.mealStore.persist(),
+      ),
+    );
 
-  await services.engine.start(rule, hunt: hunt);
+    await services.engine.start(rule, hunt: hunt);
 
-  // Wait for the run to finish.
-  //
-  // The engine has no "await this run" method, but it publishes every state
-  // change, and a terminal state means the hunt is over. The wait has a
-  // ceiling so a run that never reaches a terminal state cannot hold the
-  // service — and the foreground service has a daily limit on Android 15+.
-  await _awaitCompletion(services.engine, _ruleId(accountId));
-
-  await _finishHunt(services, bridge, accountId);
+    // Wait for the run to finish.
+    //
+    // The engine has no "await this run" method, but it publishes every state
+    // change, and a terminal state means the hunt is over. The wait has a
+    // ceiling so a run that never reaches a terminal state cannot hold the
+    // service — and the foreground service has a daily limit on Android 15+.
+    final nowUtc = services.clock.isSynced
+        ? services.clock.nowUtc
+        : DateTime.now().toUtc();
+    await awaitHuntCompletion(
+      services.engine,
+      _ruleId(accountId),
+      timeout: computeHeadlessHuntTimeout(hunt, nowUtc: nowUtc),
+    );
+  } finally {
+    await _finishHunt(services, bridge, accountId);
+  }
 }
 
 /// Ends a hunt that will not run, or has finished running.
@@ -274,7 +284,58 @@ HeadlessHuntDecision decideHeadlessHunt(HuntConfig? config) {
   return HeadlessHuntDecision.run;
 }
 
-/// Waits for the run to finish.
+/// Extra grace after [HuntConfig.windowEnd] so an in-flight claim/reconcile
+/// finishes cleanly before the headless timeout cuts in.
+const Duration kHeadlessHuntGraceMargin = Duration(minutes: 5);
+
+/// Lower bound on the headless hunt timeout so an immediately expiring or
+/// already-elapsed window still allows preflight and teardown to finish.
+const Duration kHeadlessHuntMinTimeout = Duration(minutes: 5);
+
+/// Upper bound on the headless hunt timeout, kept strictly under Android 15+'s
+/// 6-hour daily `dataSync` foreground-service limit.
+const Duration kHeadlessHuntMaxTimeout = Duration(hours: 5, minutes: 45);
+
+/// Maximum wait for [SnipeEngine.stop] when the headless wait times out.
+const Duration kHeadlessHuntStopTimeout = Duration(seconds: 10);
+
+/// Computes the maximum time the headless entrypoint should wait for [hunt]
+/// to reach a terminal state, anchored to [nowUtc].
+Duration computeHeadlessHuntTimeout(
+  HuntConfig hunt, {
+  required DateTime nowUtc,
+}) {
+  final portalNow = nowUtc.add(ServerClock.portalUtcOffset);
+  final todayPortal = DateTime.utc(
+    portalNow.year,
+    portalNow.month,
+    portalNow.day,
+  );
+  final day =
+      hunt.collectionDate ??
+      (hunt.windowEnd.minutesSinceMidnight <=
+              portalNow.hour * 60 + portalNow.minute
+          ? todayPortal.add(const Duration(days: 1))
+          : todayPortal);
+
+  final windowEndUtc = DateTime.utc(
+    day.year,
+    day.month,
+    day.day,
+    hunt.windowEnd.hour,
+    hunt.windowEnd.minute,
+  ).subtract(ServerClock.portalUtcOffset);
+
+  final raw = windowEndUtc.difference(nowUtc) + kHeadlessHuntGraceMargin;
+  if (raw < kHeadlessHuntMinTimeout) return kHeadlessHuntMinTimeout;
+  if (raw > kHeadlessHuntMaxTimeout) return kHeadlessHuntMaxTimeout;
+  return raw;
+}
+
+/// Waits for the run to finish, up to [timeout].
+///
+/// Returns `true` when the run ended naturally or was not running, and `false`
+/// when [timeout] expired (after issuing a best-effort `engine.stop`).
 ///
 /// ## Why the stream's end, and not a terminal state
 ///
@@ -286,11 +347,19 @@ HeadlessHuntDecision decideHeadlessHunt(HuntConfig? config) {
 ///
 /// So the wait ends when the stream ends, and the terminal state is a
 /// belt-and-braces check for a run whose stream somehow stays open.
-Future<void> _awaitCompletion(SnipeEngine engine, String ruleId) async {
-  final completer = Completer<void>();
-  StreamSubscription<SnipeRunStatus>? subscription;
+Future<bool> awaitHuntCompletion(
+  SnipeEngine engine,
+  String ruleId, {
+  required Duration timeout,
+}) async {
+  final current = engine.statusFor(ruleId);
+  if ((current != null && SnipeStateMachine.isTerminal(current.state)) ||
+      !engine.isRunning(ruleId)) {
+    return true;
+  }
 
-  subscription = engine
+  final completer = Completer<void>();
+  final subscription = engine
       .watch(ruleId)
       .listen(
         (status) {
@@ -300,10 +369,21 @@ Future<void> _awaitCompletion(SnipeEngine engine, String ruleId) async {
         onDone: () {
           if (!completer.isCompleted) completer.complete();
         },
+        onError: (Object error, StackTrace stackTrace) {
+          if (!completer.isCompleted) completer.complete();
+        },
       );
 
   try {
-    await completer.future;
+    await completer.future.timeout(timeout);
+    return true;
+  } on TimeoutException {
+    try {
+      await engine.stop(ruleId).timeout(kHeadlessHuntStopTimeout);
+    } catch (_) {
+      // Best-effort teardown; caller's finally still releases the service.
+    }
+    return false;
   } finally {
     await subscription.cancel();
   }

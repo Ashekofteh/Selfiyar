@@ -25,6 +25,9 @@ import '../core/meal/models.dart';
 import '../core/portal/request_ledger.dart';
 import '../core/shared/time.dart';
 import 'cookie_jar.dart';
+import 'portal_tls.dart';
+
+export 'portal_tls.dart' show TlsFailureDiagnostic;
 
 /// A response, with the server's clock reading attached.
 class TransportResponse {
@@ -73,10 +76,11 @@ class TransportResponse {
 
 /// The portal could not be reached, or answered unusably.
 class TransportException implements Exception {
-  const TransportException(this.message, {this.statusCode});
+  const TransportException(this.message, {this.statusCode, this.tlsDiagnostic});
 
   final String message;
   final int? statusCode;
+  final TlsFailureDiagnostic? tlsDiagnostic;
 
   @override
   String toString() =>
@@ -94,24 +98,28 @@ class PortalTransport {
     this.clock,
     RequestLedger? ledger,
     this.onConnectivityFeedback,
-  }) : _http = httpClient ?? _defaultClient(),
-       ledger = ledger ?? RequestLedger();
+    this.onTlsFailure,
+  }) : ledger = ledger ?? RequestLedger() {
+    _http = httpClient ?? _defaultClient(_recordTlsFailure);
+  }
 
   final void Function(bool isOnline)? onConnectivityFeedback;
+  final void Function(TlsFailureDiagnostic diagnostic)? onTlsFailure;
+  TlsFailureDiagnostic? _lastTlsFailure;
 
-  static http.Client _defaultClient() {
+  /// Diagnostic metadata from the most recent rejected TLS certificate, if any.
+  TlsFailureDiagnostic? get lastTlsFailure => _lastTlsFailure;
+
+  void _recordTlsFailure(TlsFailureDiagnostic diagnostic) {
+    _lastTlsFailure = diagnostic;
+    onTlsFailure?.call(diagnostic);
+  }
+
+  static http.Client _defaultClient(
+    void Function(TlsFailureDiagnostic diagnostic) onTlsFailure,
+  ) {
     try {
-      final io = HttpClient()
-        ..badCertificateCallback =
-            (X509Certificate cert, String host, int port) {
-              if (host == 'nut.uk.ac.ir') {
-                final now = DateTime.now();
-                return cert.startValidity.isBefore(now) &&
-                    cert.endValidity.isAfter(now);
-              }
-              return false;
-            };
-      return IOClient(io);
+      return IOClient(createPortalHttpClient(onTlsFailure: onTlsFailure));
     } catch (_) {
       return http.Client();
     }
@@ -119,7 +127,7 @@ class PortalTransport {
 
   /// The portal's root. Every request path is resolved against it.
   final Uri baseUri;
-  final http.Client _http;
+  late final http.Client _http;
   final Duration timeout;
   final String userAgent;
 
@@ -246,6 +254,7 @@ class PortalTransport {
     // pattern look odd.
     ledger.record(accountId: accountId, method: method, path: _pathOnly(path));
 
+    _lastTlsFailure = null;
     late http.Response response;
     try {
       final request = http.Request(method, uri)
@@ -326,8 +335,9 @@ class PortalTransport {
           msg.contains('Connection reset') ||
           msg.contains('Connection refused') ||
           msg.contains('Handshake error')) {
-        throw const TransportException(
+        throw TransportException(
           'خطای ارتباط با سامانه دانشگاه. در صورت روشن بودن فیلترشکن (VPN) آن را خاموش کنید و مجدداً تلاش نمایید.',
+          tlsDiagnostic: _lastTlsFailure,
         );
       }
       throw TransportException('network failure: $e');

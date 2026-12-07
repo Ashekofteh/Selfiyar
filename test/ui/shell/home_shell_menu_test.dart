@@ -185,27 +185,44 @@ void main() {
     // Now change the meal slot. The redraw must not replace the failure with
     // "there is no food that day": the read never succeeded, so nothing is
     // known about what the portal serves.
-    await tester.scrollUntilVisible(
-      find.descendant(
-        of: find.byType(HuntScreen),
-        matching: find.text('ناهار'),
-      ),
-      -200,
-      scrollable: find.descendant(
-        of: find.byType(HuntScreen),
-        matching: find.byType(Scrollable),
-      ),
+    final huntScrollable = find.descendant(
+      of: find.byType(HuntScreen),
+      matching: find.byType(Scrollable),
     );
-    await tester.tap(find.text('ناهار'));
+    final lunchChip = find.descendant(
+      of: find.byType(HuntScreen),
+      matching: find.widgetWithText(ChoiceChip, 'ناهار'),
+    );
+    await tester.scrollUntilVisible(
+      lunchChip,
+      -200,
+      scrollable: huntScrollable,
+    );
+    await tester.ensureVisible(lunchChip);
     await tester.pumpAndSettle();
+    await tester.tap(lunchChip);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(lunchChip).selected, isTrue);
 
+    final errorFinder = find.descendant(
+      of: find.byType(HuntScreen),
+      matching: find.textContaining('ارتباط با سامانه برقرار نشد'),
+    );
+    await tester.scrollUntilVisible(
+      errorFinder,
+      200,
+      scrollable: huntScrollable,
+    );
     expect(
-      find.textContaining('ارتباط با سامانه برقرار نشد'),
+      errorFinder,
       findsWidgets,
       reason: 'the reason the read failed must survive a redraw',
     );
     expect(
-      find.textContaining('در سامانه موجود نیست'),
+      find.descendant(
+        of: find.byType(HuntScreen),
+        matching: find.textContaining('در سامانه موجود نیست'),
+      ),
       findsNothing,
       reason: 'a failed read is not an empty menu',
     );
@@ -244,19 +261,35 @@ void main() {
 
     // Switch the slot to lunch, whose menu names a second hall. The chip is
     // near the top of the screen, so scroll back to it first.
-    await tester.scrollUntilVisible(
-      find.descendant(
-        of: find.byType(HuntScreen),
-        matching: find.text('ناهار'),
-      ),
-      -200,
-      scrollable: find.descendant(
-        of: find.byType(HuntScreen),
-        matching: find.byType(Scrollable),
-      ),
+    final huntScrollable = find.descendant(
+      of: find.byType(HuntScreen),
+      matching: find.byType(Scrollable),
     );
-    await tester.tap(find.text('ناهار'));
+    final lunchChip = find.descendant(
+      of: find.byType(HuntScreen),
+      matching: find.widgetWithText(ChoiceChip, 'ناهار'),
+    );
+    await tester.scrollUntilVisible(
+      lunchChip,
+      -200,
+      scrollable: huntScrollable,
+    );
+    await tester.ensureVisible(lunchChip);
     await tester.pumpAndSettle();
+    await tester.tap(lunchChip);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(lunchChip).selected, isTrue);
+
+    final secondHall = find.descendant(
+      of: find.byType(HuntScreen),
+      matching: find.textContaining('فنی برادران'),
+    );
+    await tester.scrollUntilVisible(
+      secondHall,
+      200,
+      scrollable: huntScrollable,
+    );
+    expect(secondHall, findsWidgets);
 
     expect(
       portal.menuReads,

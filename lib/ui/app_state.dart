@@ -24,6 +24,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import '../core/auth/account.dart';
@@ -41,6 +42,7 @@ import '../core/meal/local_menu_store.dart';
 import '../core/meal/models.dart';
 import '../core/portal/portal.dart';
 import '../core/reminder/reminder.dart';
+import '../core/shared/diag_log.dart';
 import '../core/shared/platform_stores.dart';
 import '../core/shared/time.dart';
 import 'state/hunt_state.dart';
@@ -58,12 +60,14 @@ class AppState extends ChangeNotifier {
     SecureCredentialStore? credentialStore,
     this.bankCardStore,
     this.plainStore,
+    this.diagLog,
     ServerClock? clock,
     LocalMealStore? mealStore,
     LocalMenuStore? menuStore,
     List<Transaction> transactions = const [],
-    this._themeMode = ThemeMode.system,
+    ThemeMode themeMode = ThemeMode.system,
   }) : _clock = clock,
+       _themeModeNotifier = ValueNotifier<ThemeMode>(themeMode),
        mealStore = mealStore ?? LocalMealStore(),
        menuStore = menuStore ?? LocalMenuStore() {
     // ignore: prefer_initializing_formals
@@ -88,12 +92,20 @@ class AppState extends ChangeNotifier {
     );
     reminders = RemindersState(configStore: reminderConfigStore);
 
-    session.addListener(notifyListeners);
-    reservations.addListener(notifyListeners);
-    hunt.addListener(notifyListeners);
-    reminders.addListener(notifyListeners);
+    session.addListener(_onChildChanged);
+    reservations.addListener(_onChildChanged);
+    hunt.addListener(_onChildChanged);
+    reminders.addListener(_onChildChanged);
 
     reservations.normalizeTransactions();
+  }
+
+  bool _disposed = false;
+
+  void _onChildChanged() {
+    if (!_disposed) {
+      notifyListeners();
+    }
   }
 
   // ------------------------------------------------------------ controllers
@@ -130,6 +142,7 @@ class AppState extends ChangeNotifier {
 
   final BankCardStore? bankCardStore;
   final PlainStore? plainStore;
+  final DiagLog? diagLog;
   ServerClock? _clock;
   ServerClock? get clock => _clock;
   set clock(ServerClock? c) {
@@ -137,13 +150,18 @@ class AppState extends ChangeNotifier {
     reservations.clock = c;
   }
 
-  ThemeMode _themeMode;
-  ThemeMode get themeMode => _themeMode;
+  final ValueNotifier<ThemeMode> _themeModeNotifier;
+
+  /// Notifies *only* when [themeMode] changes, so the root [MaterialApp]
+  /// does not rebuild on unrelated state updates.
+  ValueListenable<ThemeMode> get themeModeListenable => _themeModeNotifier;
+
+  ThemeMode get themeMode => _themeModeNotifier.value;
 
   /// Changes the application theme mode and persists it.
   Future<void> setThemeMode(ThemeMode mode) async {
-    if (_themeMode == mode) return;
-    _themeMode = mode;
+    if (_disposed || _themeModeNotifier.value == mode) return;
+    _themeModeNotifier.value = mode;
     notifyListeners();
     final store = plainStore;
     if (store != null) {
@@ -197,32 +215,54 @@ class AppState extends ChangeNotifier {
   Future<void> load() async {
     try {
       await session.loadAccounts();
-    } catch (_) {}
+    } catch (e) {
+      diagLog?.record(
+        area: 'startup',
+        code: 'load_accounts_failed',
+        detail: e.runtimeType.toString(),
+      );
+    }
+    if (_disposed) return;
 
     try {
       reservations.normalizeTransactions();
       await reminders.load();
+      if (_disposed) return;
       await hunt.loadConfigs();
+      if (_disposed) return;
       await hunt.loadSuccesses();
+      if (_disposed) return;
       await reservations.loadBasketSales();
+      if (_disposed) return;
       reservations.pruneBasketSales();
       await reservations.loadForgotReceipts();
+      if (_disposed) return;
       if (bankCardStore != null) {
         _savedBankCards = await bankCardStore!.loadCards();
+        if (_disposed) return;
       }
       await reservations.loadTransactions();
+      if (_disposed) return;
       final store = plainStore;
       if (store != null) {
         final savedMode = await store.readString(StoreKeys.themeMode);
+        if (_disposed) return;
         if (savedMode == 'dark') {
-          _themeMode = ThemeMode.dark;
+          _themeModeNotifier.value = ThemeMode.dark;
         } else if (savedMode == 'light') {
-          _themeMode = ThemeMode.light;
+          _themeModeNotifier.value = ThemeMode.light;
         } else if (savedMode == 'system') {
-          _themeMode = ThemeMode.system;
+          _themeModeNotifier.value = ThemeMode.system;
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      diagLog?.record(
+        area: 'startup',
+        code: 'load_state_failed',
+        detail: e.runtimeType.toString(),
+      );
+    }
+    if (_disposed) return;
 
     _loaded = true;
     notifyListeners();
@@ -683,14 +723,16 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
-    session.removeListener(notifyListeners);
-    reservations.removeListener(notifyListeners);
-    hunt.removeListener(notifyListeners);
-    reminders.removeListener(notifyListeners);
+    _disposed = true;
+    session.removeListener(_onChildChanged);
+    reservations.removeListener(_onChildChanged);
+    hunt.removeListener(_onChildChanged);
+    reminders.removeListener(_onChildChanged);
     session.dispose();
     reservations.dispose();
     hunt.dispose();
     reminders.dispose();
+    _themeModeNotifier.dispose();
     super.dispose();
   }
 }

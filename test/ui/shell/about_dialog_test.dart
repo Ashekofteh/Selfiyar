@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -125,6 +126,60 @@ void main() {
       expect(find.text('سِلفیار'), findsOneWidget);
       expect(find.text('راهنمای استفاده از برنامه'), findsOneWidget);
       expect(find.text('صفحه گیت‌هاب Ashekofteh'), findsOneWidget);
+    });
+
+    testWidgets('copies PII-free diagnostic report to clipboard', (
+      tester,
+    ) async {
+      String? copiedText;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+            if (call.method == 'Clipboard.setData') {
+              copiedText = (call.arguments as Map)['text'] as String?;
+            }
+            return null;
+          });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
+      services.diagLog.record(
+        area: 'tls',
+        code: 'cert_rejected',
+        detail: 'TLS_REJECTED host=nut.uk.ac.ir:443 sha256=AA:BB:CC:DD',
+      );
+
+      await tester.pumpWidget(
+        wrap(
+          Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () =>
+                  showAboutSelfiyarDialog(context, services, state: state),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      final diagTile = find.text('کپی گزارش تشخیصی');
+      expect(diagTile, findsOneWidget);
+      await tester.ensureVisible(diagTile);
+      await tester.tap(diagTile);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('گزارش تشخیصی بدون اطلاعات شخصی در کلیپ‌بورد کپی شد.'),
+        findsOneWidget,
+      );
+      expect(copiedText, isNotNull);
+      expect(copiedText, contains('Selfiyar Diagnostic Report (No PII)'));
+      expect(copiedText, contains('$kAppVersion+$kAppBuildNumber'));
+      expect(copiedText, contains('tls/cert_rejected'));
+      expect(copiedText, contains('sha256=AA:BB:CC:DD'));
     });
   });
 }
