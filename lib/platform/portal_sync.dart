@@ -284,6 +284,8 @@ class PortalSync {
   Future<List<Transaction>> _readTransactions(Session session) async {
     try {
       return await client.fetchTransactions(session);
+    } on LoginRejectedException {
+      rethrow;
     } catch (_) {
       return const [];
     }

@@ -154,7 +154,12 @@ class DefaultSnipeEngine implements SnipeEngine {
        _deviceNow = deviceNow ?? (() => DateTime.now().toUtc()) {
     _claimer =
         claimer ??
-        SnipeClaimer(client: _client, reconciler: _reconciler, now: _now);
+        SnipeClaimer(
+          client: _client,
+          reconciler: _reconciler,
+          now: _now,
+          sessions: _sessions,
+        );
   }
 
   final PortalClient _client;
@@ -352,7 +357,7 @@ class DefaultSnipeEngine implements SnipeEngine {
   /// read it" and "read it and it is zero" are different facts, and the
   /// checker has to be able to tell them apart.
   Future<_PreflightInputs> _readPreflightInputs(SnipeRule rule) async {
-    final sessionResult = await _sessions.ensureSession(rule.account);
+    var sessionResult = await _sessions.ensureSession(rule.account);
     final session = _sessions.sessionFor(rule.account);
 
     Balance? balance;
@@ -361,8 +366,6 @@ class DefaultSnipeEngine implements SnipeEngine {
     if (session != null) {
       Future<Balance?> readBalance() async {
         try {
-          return await _client.fetchBalance(session);
-        } on LoginRejectedException {
           return await _sessions.withSession(
             rule.account,
             (fresh) => _client.fetchBalance(fresh),
@@ -374,8 +377,6 @@ class DefaultSnipeEngine implements SnipeEngine {
 
       Future<List<Reservation>?> readHoldings() async {
         try {
-          return await _client.fetchReservations(session);
-        } on LoginRejectedException {
           return await _sessions.withSession(
             rule.account,
             (fresh) => _client.fetchReservations(fresh),
@@ -388,6 +389,10 @@ class DefaultSnipeEngine implements SnipeEngine {
       final results = await Future.wait([readBalance(), readHoldings()]);
       balance = results[0] as Balance?;
       holdings = results[1] as List<Reservation>?;
+      final liveSession = _sessions.sessionFor(rule.account);
+      if (liveSession != null) {
+        sessionResult = SessionReady(session: liveSession, wasReused: true);
+      }
     }
 
     return _PreflightInputs(
@@ -795,28 +800,11 @@ class DefaultSnipeEngine implements SnipeEngine {
 
     List<MealMenu> menus;
     try {
-      menus = await _client.fetchMenu(effectiveSession, targetDate);
-    } on LoginRejectedException {
-      try {
-        menus = await _sessions.withSession(
-          run.rule.account,
-          (fresh) => _client.fetchMenu(fresh, targetDate),
-        );
-        run.session = _sessions.sessionFor(run.rule.account);
-      } catch (error) {
-        run.ledger.record(
-          at: _now(),
-          kind: LedgerEventKind.runEnded,
-          message: 'خواندن منوی غذاهای روز از سامانه ممکن نشد: $error',
-        );
-        _finish(run, SnipeState.aborted, 'offering unreadable');
-        await _listenerFor(run.rule.id).onEnded(
-          ruleId: run.rule.id,
-          state: SnipeState.aborted,
-          reason: 'offering unreadable',
-        );
-        return null;
-      }
+      menus = await _sessions.withSession(
+        run.rule.account,
+        (fresh) => _client.fetchMenu(fresh, targetDate),
+      );
+      run.session = _sessions.sessionFor(run.rule.account) ?? run.session;
     } catch (error) {
       run.ledger.record(
         at: _now(),
@@ -1083,37 +1071,16 @@ class DefaultSnipeEngine implements SnipeEngine {
 
     BasketPage page;
     try {
-      page = await _client.fetchBasket(
-        session,
-        cursor: cursor,
-        halls: huntHalls,
-        slot: huntSlot,
+      page = await _sessions.withSession(
+        rule.account,
+        (fresh) => _client.fetchBasket(
+          fresh,
+          cursor: cursor,
+          halls: huntHalls,
+          slot: huntSlot,
+        ),
       );
-    } on LoginRejectedException {
-      // The portal expired the session mid-hunt. Re-authenticate and read
-      // again: the bounced page carries no listings, so a hunt that treated it
-      // as an empty market would keep polling against a dead session and
-      // never see the listing it is waiting for.
-      try {
-        page = await _sessions.withSession(
-          rule.account,
-          (fresh) => _client.fetchBasket(
-            fresh,
-            cursor: cursor,
-            halls: huntHalls,
-            slot: huntSlot,
-          ),
-        );
-        run.session = _sessions.sessionFor(rule.account);
-      } catch (error) {
-        run.bumpPoll(completedAt(), error: error.toString());
-        run.ledger.record(
-          at: now,
-          kind: LedgerEventKind.polled,
-          message: 'خطا در دریافت سبد: $error',
-        );
-        return false;
-      }
+      run.session = _sessions.sessionFor(rule.account) ?? run.session;
     } catch (error) {
       run.bumpPoll(completedAt(), error: error.toString());
       run.ledger.record(
@@ -1292,7 +1259,44 @@ class DefaultSnipeEngine implements SnipeEngine {
       return;
     }
 
-    final execution = await _claimer.execute(run, session, listing);
+    ClaimExecution execution;
+    try {
+      execution = await _claimer.execute(run, session, listing);
+    } on LoginRejectedException {
+      run.ledger.record(
+        at: _now(),
+        kind: LedgerEventKind.polled,
+        message: 'نشست حین خرید منقضی شد؛ ورود مجدد و تلاش دوباره...',
+        listingId: listing.id,
+      );
+      final reauth = await _sessions.reauthenticate(
+        rule.account,
+        rejectedSession: session,
+      );
+      if (reauth is! SessionReady) {
+        run.ledger.record(
+          at: _now(),
+          kind: LedgerEventKind.polled,
+          message: 'ورود مجدد حین خرید ناموفق بود.',
+          listingId: listing.id,
+        );
+        _transition(run, SnipeState.hunting);
+        return;
+      }
+      run.session = reauth.session;
+      try {
+        execution = await _claimer.execute(run, reauth.session, listing);
+      } on LoginRejectedException {
+        run.ledger.record(
+          at: _now(),
+          kind: LedgerEventKind.polled,
+          message: 'پس از ورود مجدد هم نشست پذیرفته نشد.',
+          listingId: listing.id,
+        );
+        _transition(run, SnipeState.hunting);
+        return;
+      }
+    }
 
     final reservation = execution.reservation;
     if (reservation != null) {

@@ -18,7 +18,10 @@ import '../../core/hunt/snipe.dart';
 import '../../core/auth/session.dart'
     show SessionNeedsCaptcha, SessionReady, SessionUnavailable;
 import '../../core/auth/session_manager.dart'
-    show PortalUnreachableException, SessionUnavailableException;
+    show
+        LoginRejectedException,
+        PortalUnreachableException,
+        SessionUnavailableException;
 import '../../core/shared/time.dart';
 import '../../core/finance/top_up.dart';
 import '../../platform/hunt_service.dart';
@@ -2017,12 +2020,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     }
 
     final gateway = outcome.gateway!;
-    final sessionCookies = await widget.services.sessions.cookiesFor(
-      account.id,
-    );
     final cookies = outcome.cookies.isNotEmpty
         ? outcome.cookies
-        : sessionCookies;
+        : await widget.services.sessions.cookiesFor(account.id);
 
     bool settled = false;
     Future<void> settle() async {
@@ -2044,7 +2044,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           onDeleteCard: widget.state.deleteBankCard,
           onAuthenticateBiometric: widget.services.bridge.authenticateBiometric,
           onStartSmsUserConsent: widget.services.bridge.startSmsUserConsent,
+          onRestartSmsUserConsent: () =>
+              widget.services.bridge.startSmsUserConsent(force: true),
           onListenOtpSms: widget.services.bridge.onOtpSmsReceived,
+          onListenSmsConsentEnded: widget.services.bridge.onSmsConsentEnded,
           onStopSmsUserConsent: widget.services.bridge.stopSmsUserConsent,
           onSetWebViewCookies: widget.services.bridge.setWebViewCookies,
           onProtectWebViewRenderer:
@@ -3714,6 +3717,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           slot: slot,
           reserveType: reserveType,
         ),
+      );
+    } on SessionUnavailableException catch (e) {
+      outcome = ForgotReceiptRefused(e.reason);
+    } on LoginRejectedException {
+      outcome = const ForgotReceiptRefused(
+        'نشست منقضی شده است. لطفاً دوباره تلاش کنید.',
       );
     } catch (e) {
       outcome = ForgotReceiptAmbiguous(e.toString());

@@ -27,6 +27,9 @@ class SmsConsentState(
     var isDialogOpen: Boolean = false
         private set
 
+    var hasPendingConsent: Boolean = false
+        private set
+
     var startedAtMs: Long = 0L
         private set
 
@@ -37,25 +40,29 @@ class SmsConsentState(
         private set
 
     @Synchronized
-    fun beginStart(): StartDecision {
+    fun beginStart(force: Boolean = false): StartDecision {
         val now = clockMs()
         val elapsed = now - startedAtMs
-        val isTimedOut = (isInFlight || isDialogOpen) && elapsed >= CONSENT_TIMEOUT_MS
+        val isTimedOut =
+            (isInFlight || isDialogOpen || hasPendingConsent) &&
+                elapsed >= CONSENT_TIMEOUT_MS
         if (isTimedOut) {
             isInFlight = false
             isDialogOpen = false
+            hasPendingConsent = false
         }
 
         if (isDialogOpen) {
             return StartDecision(StartAction.IGNORE_DIALOG_OPEN, generation)
         }
-        if (isInFlight) {
+        if (isInFlight && !force) {
             return StartDecision(StartAction.REUSE_ACTIVE, generation)
         }
 
         generation += 1L
         isInFlight = true
         isDialogOpen = false
+        hasPendingConsent = false
         startedAtMs = now
         pendingOtpMessage = null
         pendingOtpGeneration = 0L
@@ -67,6 +74,7 @@ class SmsConsentState(
         if (callGeneration == generation) {
             isInFlight = false
             isDialogOpen = false
+            hasPendingConsent = false
         }
     }
 
@@ -79,8 +87,44 @@ class SmsConsentState(
             return null
         }
         isInFlight = false
+        hasPendingConsent = false
         isDialogOpen = true
         return generation
+    }
+
+    @Synchronized
+    fun tryDeferConsentLaunch(expectedGeneration: Long? = null): Long? {
+        if (expectedGeneration != null && expectedGeneration != generation) {
+            return null
+        }
+        if (!isInFlight || isDialogOpen || hasPendingConsent) {
+            return null
+        }
+        isInFlight = false
+        hasPendingConsent = true
+        return generation
+    }
+
+    @Synchronized
+    fun deferActiveLaunch(expectedGeneration: Long): Boolean {
+        if (expectedGeneration != generation || !isDialogOpen) {
+            return false
+        }
+        isDialogOpen = false
+        isInFlight = false
+        hasPendingConsent = true
+        return true
+    }
+
+    @Synchronized
+    fun tryClaimDeferredDialogLaunch(expectedGeneration: Long): Boolean {
+        if (expectedGeneration != generation || !hasPendingConsent || isDialogOpen) {
+            return false
+        }
+        hasPendingConsent = false
+        isInFlight = false
+        isDialogOpen = true
+        return true
     }
 
     @Synchronized
@@ -88,6 +132,16 @@ class SmsConsentState(
         if (dialogGeneration == generation) {
             isInFlight = false
             isDialogOpen = false
+            hasPendingConsent = false
+        }
+    }
+
+    @Synchronized
+    fun onDialogAbandoned(dialogGeneration: Long) {
+        if (dialogGeneration == generation && isDialogOpen) {
+            isInFlight = false
+            isDialogOpen = false
+            hasPendingConsent = false
         }
     }
 
@@ -98,6 +152,7 @@ class SmsConsentState(
         }
         isInFlight = false
         isDialogOpen = false
+        hasPendingConsent = false
         if (!message.isNullOrEmpty()) {
             pendingOtpMessage = message
             pendingOtpGeneration = dialogGeneration
@@ -121,6 +176,7 @@ class SmsConsentState(
         if (broadcastGeneration == generation) {
             isInFlight = false
             isDialogOpen = false
+            hasPendingConsent = false
         }
     }
 
@@ -129,6 +185,7 @@ class SmsConsentState(
         generation += 1L
         isInFlight = false
         isDialogOpen = false
+        hasPendingConsent = false
         startedAtMs = 0L
         pendingOtpMessage = null
         pendingOtpGeneration = 0L

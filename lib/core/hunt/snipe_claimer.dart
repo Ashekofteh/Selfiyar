@@ -20,6 +20,8 @@
 /// a collaborator that captured it would post an outcome to the wrong place.
 library;
 
+import '../auth/session_manager.dart'
+    show LoginRejectedException, SessionManager;
 import '../meal/models.dart';
 import '../portal/portal.dart';
 import '../shared/ledger.dart';
@@ -106,11 +108,13 @@ class SnipeClaimer {
     required this._client,
     this._reconciler = const ClaimReconciler(),
     required this._now,
+    this._sessions,
   });
 
   final PortalClient _client;
   final ClaimReconciler _reconciler;
   final DateTime Function() _now;
+  final SessionManager? _sessions;
 
   /// Claims [listing] for [run]'s rule in [session], or explains why not.
   ///
@@ -152,6 +156,10 @@ class SnipeClaimer {
     final ClaimResult result;
     try {
       result = await _client.claim(session, listing.id);
+    } on LoginRejectedException {
+      // A bounced login means the server never processed this claim POST.
+      // Let the caller re-authenticate and retry without tombstoning.
+      rethrow;
     } catch (error) {
       // A thrown claim is ambiguous by definition: we do not know whether the
       // server processed it before the connection failed.
@@ -222,6 +230,7 @@ class SnipeClaimer {
       client: _client,
       session: session,
       listing: listing,
+      sessions: _sessions,
     );
 
     // Whatever the outcome, this listing is never claimed again. If it did land,

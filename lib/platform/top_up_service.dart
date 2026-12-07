@@ -206,6 +206,8 @@ class TopUpService {
                   !matched.hasVerifyButton) {
                 break;
               }
+            } on LoginRejectedException {
+              rethrow;
             } catch (_) {
               // Best effort verification
             }
@@ -214,15 +216,19 @@ class TopUpService {
             }
           }
         }
-
-        try {
-          balance = (await client.fetchBalance(session)).amountRial;
-        } catch (_) {
-          // The balance is a bonus: the payment list is the proof, and a
-          // balance that cannot be read must not cost the whole settlement.
-          balance = null;
-        }
       });
+
+      try {
+        final fetched = await sessions.withSession(
+          accountId,
+          (session) => client.fetchBalance(session),
+        );
+        balance = fetched.amountRial;
+      } catch (_) {
+        // The balance is a bonus: the payment list is the proof, and a
+        // balance that cannot be read must not cost the whole settlement.
+        balance = null;
+      }
     } catch (_) {
       // The portal could not be read. The report says so rather than
       // claiming a payment failed: the money may well have arrived.

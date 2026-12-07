@@ -255,9 +255,15 @@ class PlatformBridge {
   }
 
   /// Starts listening for incoming OTP SMS via Android SMS User Consent API.
-  Future<bool> startSmsUserConsent() async {
+  ///
+  /// When [force] is true, cancels any stale active Play Services consent
+  /// wait and arms a fresh one-shot session (unless a dialog is already open).
+  Future<bool> startSmsUserConsent({bool force = false}) async {
     try {
-      final result = await _call<bool>('startSmsUserConsent');
+      final result = await _call<bool>(
+        'startSmsUserConsent',
+        force ? const {'force': true} : null,
+      );
       return result ?? false;
     } catch (_) {
       return false;
@@ -293,6 +299,13 @@ class PlatformBridge {
   void onOtpSmsReceived(void Function(String message)? handler) {
     _installHandler();
     _otpSmsHandler = handler;
+  }
+
+  /// Registers a handler invoked when an SMS User Consent session ends
+  /// without yielding an SMS (e.g. `cancelled`, `timeout`, `abandoned`, `error`).
+  void onSmsConsentEnded(void Function(String reason)? handler) {
+    _installHandler();
+    _smsConsentEndedHandler = handler;
   }
 
   /// Wraps attached payment WebViews with renderer-gone protection on Android.
@@ -371,6 +384,7 @@ class PlatformBridge {
   void Function(String? payload)? _huntHandler;
   void Function()? _permissionHandler;
   void Function(String message)? _otpSmsHandler;
+  void Function(String reason)? _smsConsentEndedHandler;
   void Function(bool didCrash)? _webViewRendererGoneHandler;
   bool _handlerInstalled = false;
 
@@ -399,6 +413,9 @@ class PlatformBridge {
         case 'otpSmsReceived':
           final msg = call.arguments as String?;
           if (msg != null) _otpSmsHandler?.call(msg);
+        case 'onSmsConsentEnded':
+          final reason = (call.arguments as String?) ?? 'ended';
+          _smsConsentEndedHandler?.call(reason);
         case 'onWebViewRendererGone':
           final didCrash = call.arguments as bool? ?? true;
           _webViewRendererGoneHandler?.call(didCrash);

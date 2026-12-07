@@ -933,6 +933,66 @@ void main() {
       expect(ledger.ofKind(LedgerEventKind.polled).length, greaterThan(1));
     });
   });
+
+  group('expired session during claim', () {
+    test('re-authenticates and retries claim once without tombstoning', () async {
+      final client = _ExpiringClaimClient(
+        basketPages: [
+          [listing('L1')],
+        ],
+      );
+      final engine = buildEngine(client);
+
+      await engine.start(buildRule());
+      await waitFor(() => !engine.isRunning('r1'));
+
+      expect(client.completeLoginCalls, 1);
+      expect(client.claimCalls, 2);
+      final ledger = engine.ledgerFor('r1')!;
+      expect(
+        ledger.ofKind(LedgerEventKind.claimSucceeded),
+        hasLength(1),
+      );
+    });
+  });
+}
+
+class _ExpiringClaimClient extends ScriptedClient {
+  _ExpiringClaimClient({super.basketPages});
+
+  int completeLoginCalls = 0;
+
+  @override
+  Future<Session> completeLogin({
+    required String username,
+    required String password,
+    LoginChallengeResponse? challenge,
+  }) async {
+    completeLoginCalls++;
+    return Session(
+      account: username,
+      cookies: const {'ASP.NET_SessionId': 'fresh'},
+      establishedAt: DateTime.now().toUtc(),
+    );
+  }
+
+  @override
+  Future<ClaimResult> claim(Session session, ListingId listingId) async {
+    claimCalls++;
+    if (session.cookies['ASP.NET_SessionId'] != 'fresh') {
+      throw const LoginRejectedException('نشست منقضی شده است.');
+    }
+    return ClaimSucceeded(
+      Reservation(
+        id: 'r-$listingId',
+        date: DateTime.utc(2026, 10, 20),
+        slot: MealSlot.lunch,
+        hall: central,
+        option: optA,
+        state: ReservationState.active,
+      ),
+    );
+  }
 }
 
 class _UnsyncedClock implements ServerClock {

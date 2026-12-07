@@ -7,6 +7,7 @@
 /// the outcome does not state it itself.
 library;
 
+import '../../core/auth/session_manager.dart' show LoginRejectedException;
 import '../../core/meal/models.dart';
 import '../../core/portal/portal.dart';
 import '../../transport/http_transport.dart';
@@ -24,17 +25,14 @@ class CullinanReceipt extends CullinanArea {
     ReserveType reserveType = ReserveType.weekly,
   }) async {
     try {
+      applySession(session);
+
       // 1. GET page
       final page = await transport.get(
         session.account,
         CullinanPaths.forgotReceipt,
       );
-      if (page.looksLikeLoginPage) {
-        return const ForgotReceiptRefused(
-          'نشست منقضی شده است. لطفا دوباره وارد شوید.',
-        );
-      }
-      CullinanForms.rejectIfMessageLocked(page);
+      CullinanForms.rejectIfBounced(page);
 
       // 2. Step 1 POST (Submit date, meal, reserve type)
       final step1Body = CullinanParser.forgotReceiptFormBody(
@@ -49,12 +47,7 @@ class CullinanReceipt extends CullinanArea {
         CullinanPaths.forgotReceipt,
         body: step1Body,
       );
-
-      if (response1.looksLikeLoginPage) {
-        return const ForgotReceiptRefused(
-          'نشست منقضی شده است. لطفا دوباره وارد شوید.',
-        );
-      }
+      CullinanForms.rejectIfBounced(response1);
 
       // Check step 1 status and agree button
       final step1Status = CullinanParser.parseForgotReceiptStep1Status(
@@ -119,12 +112,7 @@ class CullinanReceipt extends CullinanArea {
         CullinanPaths.forgotReceipt,
         body: step2Body,
       );
-
-      if (response2.looksLikeLoginPage) {
-        return const ForgotReceiptRefused(
-          'نشست منقضی شده است. لطفا دوباره وارد شوید.',
-        );
-      }
+      CullinanForms.rejectIfBounced(response2);
 
       final outcome = CullinanParser.parseForgotReceiptOutcome(
         response2.body,
@@ -147,6 +135,8 @@ class CullinanReceipt extends CullinanArea {
 
       return outcome;
     } on PortalMessageGateException {
+      rethrow;
+    } on LoginRejectedException {
       rethrow;
     } on TransportException catch (e) {
       return ForgotReceiptAmbiguous(e.message);

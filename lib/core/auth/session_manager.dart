@@ -93,23 +93,22 @@ class SessionManager {
   /// it.
   final Map<AccountId, LoginChallenge> _pendingChallenges = {};
 
-  /// Ensures [accountId] is authenticated, reusing or re-establishing as needed.
-  ///
-  /// [force] skips the reuse path, for the case where a read failed in a way
-  /// that suggests the session is stale despite looking valid.
-  ///
-  /// Concurrent calls for the same account run one after another; calls for
-  /// different accounts proceed independently.
-  Future<SessionResult> ensureSession(
-    AccountId accountId, {
-    bool force = false,
-  }) {
+  /// Maximum number of automatic retries when the solver's CAPTCHA answer is
+  /// rejected by the portal.
+  static const int maxAutoCaptchaRetries = 2;
+
+  /// Serialises [action] per account so logins, invalidations, and
+  /// re-authentications never interleave for the same account.
+  Future<T> _enqueue<T>(
+    AccountId accountId,
+    Future<T> Function() action,
+  ) {
     final previous = _queues[accountId];
-    final completer = Completer<SessionResult>();
+    final completer = Completer<T>();
 
     Future<void> run() async {
       try {
-        completer.complete(await _ensure(accountId, force: force));
+        completer.complete(await action());
       } catch (error, stack) {
         completer.completeError(error, stack);
       }
@@ -131,6 +130,39 @@ class SessionManager {
 
     return completer.future;
   }
+
+  /// Ensures [accountId] is authenticated, reusing or re-establishing as needed.
+  ///
+  /// [force] skips the reuse path, for the case where a read failed in a way
+  /// that suggests the session is stale despite looking valid.
+  ///
+  /// Concurrent calls for the same account run one after another; calls for
+  /// different accounts proceed independently.
+  Future<SessionResult> ensureSession(
+    AccountId accountId, {
+    bool force = false,
+  }) => _enqueue(accountId, () => _ensure(accountId, force: force));
+
+  /// Replaces [rejectedSession] with a fresh login once across concurrent
+  /// callers.
+  ///
+  /// When two callers use the same expired session concurrently and both hit a
+  /// login bounce, only the first clears storage and logs in; the second sees
+  /// a newer session in [_live] and reuses it without logging in again.
+  Future<SessionResult> reauthenticate(
+    AccountId accountId, {
+    required Session rejectedSession,
+  }) => _enqueue(accountId, () async {
+    final current = _live[accountId];
+    if (current != null &&
+        !_isAgedOut(current) &&
+        !identical(current, rejectedSession)) {
+      return SessionReady(session: current, wasReused: true);
+    }
+    _live.remove(accountId);
+    await store.deleteSession(accountId);
+    return _ensure(accountId, force: true);
+  });
 
   Future<SessionResult> _ensure(
     AccountId accountId, {
@@ -260,6 +292,9 @@ class SessionManager {
       // reporting a database deadlock or wrong captcha as a wrong password sends
       // the student to change credentials that were never the problem.
       if (_isCaptchaRejection(e.message)) {
+        if (typedAnswer == null && attempt < maxAutoCaptchaRetries) {
+          return _login(accountId, credentials, attempt: attempt + 1);
+        }
         return const SessionUnavailable(
           reason: 'کد امنیتی درست تشخیص داده نشد.',
           cause: SessionFailureCause.wrongCaptcha,
@@ -367,10 +402,10 @@ class SessionManager {
       policy.maxAge;
 
   /// Forgets a session in memory and on disk, forcing a fresh login next time.
-  Future<void> invalidate(AccountId accountId) async {
+  Future<void> invalidate(AccountId accountId) => _enqueue(accountId, () async {
     _live.remove(accountId);
     await store.deleteSession(accountId);
-  }
+  });
 
   /// Logs out and removes everything for an account.
   Future<void> forget(AccountId accountId) async {
@@ -423,33 +458,10 @@ class SessionManager {
     AccountId accountId,
     String answer, {
     String? sessionId,
-  }) {
-    final previous = _queues[accountId];
-    final completer = Completer<SessionResult>();
-
-    Future<void> run() async {
-      try {
-        completer.complete(
-          await _loginWithTypedAnswer(accountId, answer, sessionId: sessionId),
-        );
-      } catch (error, stack) {
-        completer.completeError(error, stack);
-      }
-    }
-
-    final chained = (previous ?? Future<void>.value()).then((_) => run());
-    final tail = chained.then((_) {}, onError: (_) {});
-    _queues[accountId] = tail;
-    unawaited(
-      tail.whenComplete(() {
-        if (identical(_queues[accountId], tail)) {
-          unawaited(_queues.remove(accountId));
-        }
-      }),
-    );
-
-    return completer.future;
-  }
+  }) => _enqueue(
+    accountId,
+    () => _loginWithTypedAnswer(accountId, answer, sessionId: sessionId),
+  );
 
   /// The login body for a typed answer.
   ///
@@ -564,15 +576,15 @@ class SessionManager {
       throw _unavailable(result);
     }
 
+    final firstSession = result.session;
     try {
-      return await read(result.session);
+      return await read(firstSession);
     } on LoginRejectedException {
       // The session was rejected. It may be an expired session rather than
       // bad credentials, so a fresh login is worth one attempt.
     }
 
-    await invalidate(accountId);
-    result = await ensureSession(accountId, force: true);
+    result = await reauthenticate(accountId, rejectedSession: firstSession);
     if (result is! SessionReady) {
       throw _unavailable(result);
     }

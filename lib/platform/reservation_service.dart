@@ -305,6 +305,11 @@ class ReservationService {
         ReservationFailure.locked,
         'مهلت رزرو این تاریخ به پایان رسیده است.',
       );
+    } on SessionUnavailableException catch (e) {
+      return ReservationOutcome.failed(
+        ReservationFailure.noSession,
+        e.reason,
+      );
     } on LoginRejectedException {
       return const ReservationOutcome.failed(
         ReservationFailure.noSession,
@@ -508,8 +513,15 @@ class ReservationService {
         failure: ReservationFailure.locked,
         message: e.message,
       );
+    } on SessionUnavailableException catch (e) {
+      return BatchReservationOutcome(
+        failed: offerings,
+        failure: ReservationFailure.noSession,
+        message: e.reason,
+      );
     } on LoginRejectedException {
-      return const BatchReservationOutcome(
+      return BatchReservationOutcome(
+        failed: offerings,
         failure: ReservationFailure.noSession,
         message: 'نشست منقضی شده است. دوباره تلاش کنید.',
       );
@@ -622,6 +634,11 @@ class ReservationService {
         ReservationFailure.locked,
         'مهلت رزرو این تاریخ به پایان رسیده است.',
       );
+    } on SessionUnavailableException catch (e) {
+      return ReservationOutcome.failed(
+        ReservationFailure.noSession,
+        e.reason,
+      );
     } on LoginRejectedException {
       return const ReservationOutcome.failed(
         ReservationFailure.noSession,
@@ -662,6 +679,8 @@ class ReservationService {
         accountId,
         (session) => client.cancel(session, MealRef(date: date, slot: slot)),
       );
+    } on SessionUnavailableException catch (e) {
+      return CancelAmbiguous(e.reason);
     } catch (_) {
       // The portal could not be reached. The meal may or may not have been
       // released, so nothing is removed and the student is told the cancel
@@ -696,6 +715,10 @@ class ReservationService {
           reserveType: reserveType,
         ),
       );
+    } on SessionUnavailableException catch (e) {
+      return SaleListingRefused(e.reason);
+    } on LoginRejectedException {
+      return const SaleListingRefused('نشست منقضی شده است. دوباره تلاش کنید.');
     } catch (e) {
       return SaleListingAmbiguous('ارتباط با سامانه برقرار نشد: $e');
     }
@@ -722,6 +745,10 @@ class ReservationService {
           reserveType: reserveType,
         ),
       );
+    } on SessionUnavailableException catch (e) {
+      return SaleListingRefused(e.reason);
+    } on LoginRejectedException {
+      return const SaleListingRefused('نشست منقضی شده است. دوباره تلاش کنید.');
     } catch (e) {
       return SaleListingAmbiguous('ارتباط با سامانه برقرار نشد: $e');
     }

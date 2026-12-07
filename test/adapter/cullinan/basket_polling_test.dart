@@ -275,5 +275,15 @@ void main() {
       expect(result, isA<ClaimRejected>());
       expect((result as ClaimRejected).reason, contains('خطای فرم سامانه دانشگاه'));
     });
+
+    test('claim throws LoginRejectedException when POST bounces to login', () async {
+      final page = await area.fetchBasket(_session(), cursor: _wantedDate);
+      server.bounceNextPost = true;
+
+      await expectLater(
+        () => area.claim(_session(), page.listings.first.id),
+        throwsA(isA<LoginRejectedException>()),
+      );
+    });
   });
 }

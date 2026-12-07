@@ -26,6 +26,9 @@ class MainActivity : FlutterActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val smsConsentState = SmsConsentState()
     private var activeDialogGeneration: Long = 0L
+    private var pendingConsentIntent: Intent? = null
+    private var pendingConsentGeneration: Long = 0L
+    private var dialogPausedActivity = false
     private var isActivityResumed = false
     private var isSmsReceiverRegistered = false
 
@@ -57,17 +60,27 @@ class MainActivity : FlutterActivity() {
                         if (consentIntent == null || isFinishing || isDestroyed) {
                             smsConsentState.onBroadcastTerminal()
                             unregisterSmsReceiver()
+                            notifySmsConsentEnded("error")
                             return
                         }
-                        val claimedGeneration = smsConsentState.tryClaimDialogLaunch()
-                        if (claimedGeneration == null) {
-                            unregisterSmsReceiver()
-                            return
-                        }
-                        // Unregister receiver immediately to prevent concurrent or duplicate broadcasts
-                        // (e.g. from prior consent requests or multiple Play Services listeners)
-                        // from re-triggering onReceive or attempting duplicate dialog launches.
+                        val uriGrants = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                        consentIntent.flags = consentIntent.flags and uriGrants.inv()
+
+                        // Unregister receiver immediately to prevent duplicate broadcasts across retries.
                         unregisterSmsReceiver()
+
+                        if (!isActivityResumed) {
+                            val deferredGen = smsConsentState.tryDeferConsentLaunch()
+                            if (deferredGen != null) {
+                                pendingConsentIntent = consentIntent
+                                pendingConsentGeneration = deferredGen
+                            }
+                            return
+                        }
+
+                        val claimedGeneration = smsConsentState.tryClaimDialogLaunch()
+                            ?: return
                         mainHandler.post {
                             if (!smsConsentState.isCurrent(claimedGeneration) ||
                                 isFinishing ||
@@ -76,33 +89,31 @@ class MainActivity : FlutterActivity() {
                                 smsConsentState.onDialogLaunchFailed(claimedGeneration)
                                 return@post
                             }
-                            try {
-                                protectAttachedWebViews()
-                                WebViewGuard.cancelAutofillAndIme(this@MainActivity)
-                                val uriGrants = Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                                consentIntent.flags = consentIntent.flags and uriGrants.inv()
-                                activeDialogGeneration = claimedGeneration
-                                startActivityForResult(consentIntent, SMS_CONSENT_REQUEST)
-                            } catch (e: Throwable) {
-                                Log.w("MainActivity", "Failed to launch SMS consent dialog", e)
-                                activeDialogGeneration = 0L
-                                smsConsentState.onDialogLaunchFailed(claimedGeneration)
+                            if (!isActivityResumed) {
+                                if (smsConsentState.deferActiveLaunch(claimedGeneration)) {
+                                    pendingConsentIntent = consentIntent
+                                    pendingConsentGeneration = claimedGeneration
+                                }
+                                return@post
                             }
+                            launchConsentDialog(consentIntent, claimedGeneration)
                         }
                     }
                     CommonStatusCodes.TIMEOUT -> {
                         smsConsentState.onBroadcastTerminal()
                         unregisterSmsReceiver()
+                        notifySmsConsentEnded("timeout")
                     }
                     else -> {
                         smsConsentState.onBroadcastTerminal()
                         unregisterSmsReceiver()
+                        notifySmsConsentEnded("error")
                     }
                 }
             } catch (_: Throwable) {
                 smsConsentState.onBroadcastTerminal()
                 unregisterSmsReceiver()
+                notifySmsConsentEnded("error")
             }
         }
     }
@@ -169,11 +180,34 @@ class MainActivity : FlutterActivity() {
     override fun onPostResume() {
         super.onPostResume()
         isActivityResumed = true
+        val deferredIntent = pendingConsentIntent
+        val deferredGeneration = pendingConsentGeneration
+        if (deferredIntent != null) {
+            pendingConsentIntent = null
+            pendingConsentGeneration = 0L
+            if (smsConsentState.tryClaimDeferredDialogLaunch(deferredGeneration)) {
+                mainHandler.post {
+                    launchConsentDialog(deferredIntent, deferredGeneration)
+                }
+                return
+            }
+        }
+        if (smsConsentState.isDialogOpen && dialogPausedActivity) {
+            // Consent dialog paused us and returned without calling onActivityResult.
+            dialogPausedActivity = false
+            val abandonedGen = activeDialogGeneration
+            activeDialogGeneration = 0L
+            smsConsentState.onDialogAbandoned(abandonedGen)
+            notifySmsConsentEnded("abandoned")
+        }
         schedulePendingOtpDispatch()
     }
 
     override fun onPause() {
         isActivityResumed = false
+        if (smsConsentState.isDialogOpen) {
+            dialogPausedActivity = true
+        }
         super.onPause()
     }
 
@@ -192,6 +226,43 @@ class MainActivity : FlutterActivity() {
 
     fun cleanupPaymentWebViews() {
         WebViewGuard.cleanupPaymentWebViews(this)
+    }
+
+    private fun launchConsentDialog(consentIntent: Intent, claimedGeneration: Long) {
+        if (!smsConsentState.isCurrent(claimedGeneration) ||
+            isFinishing ||
+            isDestroyed
+        ) {
+            smsConsentState.onDialogLaunchFailed(claimedGeneration)
+            return
+        }
+        try {
+            protectAttachedWebViews()
+            WebViewGuard.cancelAutofillAndIme(this)
+            val uriGrants = Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            consentIntent.flags = consentIntent.flags and uriGrants.inv()
+            activeDialogGeneration = claimedGeneration
+            dialogPausedActivity = false
+            startActivityForResult(consentIntent, SMS_CONSENT_REQUEST)
+        } catch (e: Throwable) {
+            Log.w("MainActivity", "Failed to launch SMS consent dialog", e)
+            activeDialogGeneration = 0L
+            dialogPausedActivity = false
+            smsConsentState.onDialogLaunchFailed(claimedGeneration)
+            notifySmsConsentEnded("launch_failed")
+        }
+    }
+
+    private fun notifySmsConsentEnded(reason: String) {
+        mainHandler.post {
+            if (isFinishing || isDestroyed) return@post
+            try {
+                channel?.invokeMethod("onSmsConsentEnded", reason)
+            } catch (e: Exception) {
+                Log.w("MainActivity", "Failed to dispatch onSmsConsentEnded", e)
+            }
+        }
     }
 
     private fun schedulePendingOtpDispatch() {
@@ -237,18 +308,21 @@ class MainActivity : FlutterActivity() {
     }
 
     fun stopSmsUserConsent() {
+        pendingConsentIntent = null
+        pendingConsentGeneration = 0L
+        dialogPausedActivity = false
         smsConsentState.stop()
         activeDialogGeneration = 0L
         unregisterSmsReceiver()
     }
 
-    fun startSmsUserConsent(rawResult: MethodChannel.Result) {
+    fun startSmsUserConsent(rawResult: MethodChannel.Result, force: Boolean = false) {
         // The Dart side may call this concurrently (e.g. screen rebuilt while a previous
         // request is in flight) and Play Services may answer late. Replying twice to a
         // MethodChannel.Result throws `IllegalStateException: Reply already submitted`
         // on the main thread and crashes the app, so every reply goes through a claim.
         val result = SingleReplyResult(rawResult)
-        val decision = smsConsentState.beginStart()
+        val decision = smsConsentState.beginStart(force = force)
         when (decision.action) {
             SmsConsentState.StartAction.IGNORE_DIALOG_OPEN -> {
                 result.success(true)
@@ -263,7 +337,11 @@ class MainActivity : FlutterActivity() {
                 result.success(true)
                 return
             }
-            SmsConsentState.StartAction.START_NEW -> Unit
+            SmsConsentState.StartAction.START_NEW -> {
+                pendingConsentIntent = null
+                pendingConsentGeneration = 0L
+                dialogPausedActivity = false
+            }
         }
         if (!registerSmsReceiver()) {
             smsConsentState.onStartFailed(decision.generation)
@@ -277,12 +355,16 @@ class MainActivity : FlutterActivity() {
                 }
                 .addOnFailureListener { e ->
                     smsConsentState.onStartFailed(decision.generation)
-                    unregisterSmsReceiver()
+                    if (smsConsentState.isCurrent(decision.generation)) {
+                        unregisterSmsReceiver()
+                    }
                     result.error("SMS_RETRIEVER_ERROR", e.message, null)
                 }
         } catch (e: Exception) {
             smsConsentState.onStartFailed(decision.generation)
-            unregisterSmsReceiver()
+            if (smsConsentState.isCurrent(decision.generation)) {
+                unregisterSmsReceiver()
+            }
             result.error("SMS_RETRIEVER_ERROR", e.message, null)
         }
     }
@@ -290,6 +372,7 @@ class MainActivity : FlutterActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == SMS_CONSENT_REQUEST) {
+            dialogPausedActivity = false
             val dialogGen = activeDialogGeneration
             activeDialogGeneration = 0L
             unregisterSmsReceiver()
@@ -304,8 +387,13 @@ class MainActivity : FlutterActivity() {
             } catch (_: Throwable) {
                 null
             }
+            val wasCurrent = smsConsentState.isCurrent(dialogGen)
             smsConsentState.onDialogResult(dialogGen, message)
-            if (isActivityResumed) {
+            if (message.isNullOrEmpty()) {
+                if (wasCurrent) {
+                    notifySmsConsentEnded("cancelled")
+                }
+            } else if (isActivityResumed) {
                 schedulePendingOtpDispatch()
             }
         }
@@ -313,6 +401,9 @@ class MainActivity : FlutterActivity() {
 
     override fun onDestroy() {
         isActivityResumed = false
+        pendingConsentIntent = null
+        pendingConsentGeneration = 0L
+        dialogPausedActivity = false
         smsConsentState.stop()
         activeDialogGeneration = 0L
         unregisterSmsReceiver()

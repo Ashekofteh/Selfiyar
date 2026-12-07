@@ -243,5 +243,48 @@ void main() {
       expect(client.reads, 1);
       expect(client.logins, 1);
     });
+
+    test(
+      'concurrent withSession calls hitting the same expired session re-login only once',
+      () async {
+        final client = ExpiringClient(readsBeforeExpiry: 100);
+        final manager = SessionManager(
+          client: client,
+          store: FakeStore(),
+          solver: NoopSolver(),
+          clock: FixedServerClock.now(DateTime.now().toUtc()),
+        );
+
+        // Establish initial session (new-1).
+        await manager.ensureSession('a1');
+        expect(client.logins, 1);
+
+        var attempts = 0;
+        final results = await Future.wait([
+          manager.withSession('a1', (session) async {
+            attempts++;
+            if (session.cookies['ASP.NET_SessionId'] == 'new-1') {
+              throw const LoginRejectedException('نشست منقضی شده است.');
+            }
+            return session.cookies['ASP.NET_SessionId'];
+          }),
+          manager.withSession('a1', (session) async {
+            attempts++;
+            if (session.cookies['ASP.NET_SessionId'] == 'new-1') {
+              throw const LoginRejectedException('نشست منقضی شده است.');
+            }
+            return session.cookies['ASP.NET_SessionId'];
+          }),
+        ]);
+
+        expect(results, everyElement('new-2'));
+        expect(
+          client.logins,
+          2,
+          reason: 'initial login + exactly one shared re-login across callers',
+        );
+        expect(attempts, 4);
+      },
+    );
   });
 }

@@ -1,11 +1,16 @@
 import 'package:bahonar_nut/adapter/cullinan/cullinan_client.dart';
 import 'package:bahonar_nut/adapter/cullinan/cullinan_parser.dart';
+import 'package:bahonar_nut/core/auth/session.dart';
+import 'package:bahonar_nut/core/auth/session_manager.dart';
 import 'package:bahonar_nut/core/meal/models.dart';
 import 'package:bahonar_nut/core/portal/portal.dart';
+import 'package:bahonar_nut/core/shared/time.dart';
 import 'package:bahonar_nut/transport/http_transport.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:test/test.dart';
+
+import '../../helpers/memory_stores.dart';
 
 void main() {
   final session = Session(
@@ -478,7 +483,7 @@ void main() {
 </html>''';
 
       final transport = PortalTransport(
-        baseUri: Uri.parse('https://cullinan.uk.ac.ir'),
+        baseUri: Uri.parse('https://cullinan.uk.ac.ir/'),
         httpClient: MockClient((request) async {
           if (request.method == 'GET') {
             return http.Response(
@@ -540,7 +545,7 @@ void main() {
 </html>''';
 
       final transport = PortalTransport(
-        baseUri: Uri.parse('https://cullinan.uk.ac.ir'),
+        baseUri: Uri.parse('https://cullinan.uk.ac.ir/'),
         httpClient: MockClient((request) async {
           if (request.method == 'GET') {
             return http.Response(
@@ -599,7 +604,7 @@ void main() {
 </html>''';
 
       final transport = PortalTransport(
-        baseUri: Uri.parse('https://cullinan.uk.ac.ir'),
+        baseUri: Uri.parse('https://cullinan.uk.ac.ir/'),
         httpClient: MockClient((request) async {
           if (request.method == 'GET') {
             return http.Response(
@@ -637,7 +642,7 @@ void main() {
     test('successful receipt request returns code when issued on step 1 (idempotency)', () async {
       int postCount = 0;
       final transport = PortalTransport(
-        baseUri: Uri.parse('https://cullinan.uk.ac.ir'),
+        baseUri: Uri.parse('https://cullinan.uk.ac.ir/'),
         httpClient: MockClient((request) async {
           if (request.method == 'GET') {
             return http.Response(
@@ -673,7 +678,7 @@ void main() {
 
     test('quota exceeded refusal is reported', () async {
       final transport = PortalTransport(
-        baseUri: Uri.parse('https://cullinan.uk.ac.ir'),
+        baseUri: Uri.parse('https://cullinan.uk.ac.ir/'),
         httpClient: MockClient((request) async {
           if (request.method == 'GET') {
             return http.Response(
@@ -724,7 +729,7 @@ void main() {
 </html>''';
 
       final transport = PortalTransport(
-        baseUri: Uri.parse('https://cullinan.uk.ac.ir'),
+        baseUri: Uri.parse('https://cullinan.uk.ac.ir/'),
         httpClient: MockClient((request) async {
           if (request.method == 'GET') {
             return http.Response(
@@ -786,7 +791,7 @@ void main() {
 </html>''';
 
         final transport = PortalTransport(
-          baseUri: Uri.parse('https://cullinan.uk.ac.ir'),
+          baseUri: Uri.parse('https://cullinan.uk.ac.ir/'),
           httpClient: MockClient((request) async {
             if (request.method == 'GET') {
               return http.Response(
@@ -835,7 +840,7 @@ void main() {
       () async {
         int postCount = 0;
         final transport = PortalTransport(
-          baseUri: Uri.parse('https://cullinan.uk.ac.ir'),
+          baseUri: Uri.parse('https://cullinan.uk.ac.ir/'),
           httpClient: MockClient((request) async {
             if (request.method == 'GET') {
               return http.Response(
@@ -898,7 +903,7 @@ void main() {
 ''';
 
       final transport = PortalTransport(
-        baseUri: Uri.parse('https://cullinan.uk.ac.ir'),
+        baseUri: Uri.parse('https://cullinan.uk.ac.ir/'),
         httpClient: MockClient((request) async {
           if (request.method == 'GET') {
             return http.Response(
@@ -933,4 +938,172 @@ void main() {
       expect(success.quotaRemaining, 0);
     });
   });
+
+  group('expired session recovery', () {
+    test('throws LoginRejectedException when GET, step 1 POST, or step 2 POST bounces to login', () async {
+      const loginHtml =
+          '<html><input name="txtUsernamePlain" id="txtUsernamePlain" /></html>';
+      const step1Html = '''
+<!DOCTYPE html>
+<html>
+<body>
+  <form method="post" action="./ForgotReceipt.aspx">
+    <input type="hidden" name="__VIEWSTATE" value="VS_STEP1" />
+    <input name="ctl00\$cphMain\$btnAgree" type="submit" value="موافقم" />
+  </form>
+</body>
+</html>''';
+
+      for (final bounceAt in ['GET', 'POST1', 'POST2']) {
+        var postCount = 0;
+        final transport = PortalTransport(
+          baseUri: Uri.parse('https://cullinan.uk.ac.ir/'),
+          httpClient: MockClient((request) async {
+            if (request.method == 'GET') {
+              if (bounceAt == 'GET') {
+                return http.Response(
+                  loginHtml,
+                  200,
+                  headers: {'content-type': 'text/html; charset=utf-8'},
+                );
+              }
+              return http.Response(
+                sampleForgotPage(),
+                200,
+                headers: {'content-type': 'text/html; charset=utf-8'},
+              );
+            }
+            postCount++;
+            if (postCount == 1 && bounceAt == 'POST1') {
+              return http.Response(
+                loginHtml,
+                200,
+                headers: {'content-type': 'text/html; charset=utf-8'},
+              );
+            }
+            if (postCount == 1) {
+              return http.Response(
+                step1Html,
+                200,
+                headers: {'content-type': 'text/html; charset=utf-8'},
+              );
+            }
+            return http.Response(
+              loginHtml,
+              200,
+              headers: {'content-type': 'text/html; charset=utf-8'},
+            );
+          }),
+        );
+
+        final client = CullinanPortalClient(transport: transport);
+        await expectLater(
+          () => client.requestForgotReceipt(
+            session,
+            date: DateTime.utc(2026, 10, 18),
+            slot: MealSlot.lunch,
+          ),
+          throwsA(isA<LoginRejectedException>()),
+        );
+      }
+    });
+
+    test('SessionManager.withSession silently re-authenticates and returns slip code', () async {
+      const loginFormHtml = '''
+<html><body>
+<input type="hidden" name="__VIEWSTATE" value="VS_LOGIN" />
+<input type="hidden" name="__VIEWSTATEGENERATOR" value="GEN_LOGIN" />
+<input name="txtUsernamePlain" id="txtUsernamePlain" />
+<textarea name="loginSecurtxt" id="loginSecurtxt">False</textarea>
+</body></html>''';
+
+      var expiredRejected = false;
+      final transport = PortalTransport(
+        baseUri: Uri.parse('https://cullinan.uk.ac.ir/'),
+        httpClient: MockClient((request) async {
+          if (request.url.path == '/' && request.method == 'GET') {
+            return http.Response(
+              loginFormHtml,
+              200,
+              headers: {
+                'content-type': 'text/html; charset=utf-8',
+                'set-cookie': 'ASP.NET_SessionId=fresh-session; path=/',
+              },
+            );
+          }
+          if (request.url.path == '/UserControls/Captcha.ashx') {
+            return http.Response.bytes(
+              [1, 2, 3, 4],
+              200,
+              headers: {'content-type': 'image/gif'},
+            );
+          }
+          if (request.url.path == '/' && request.method == 'POST') {
+            return http.Response(
+              '<html><body>Reservation Hub</body></html>',
+              200,
+              headers: {'content-type': 'text/html; charset=utf-8'},
+            );
+          }
+
+          final cookie = request.headers['cookie'] ?? '';
+          if (!cookie.contains('fresh-session')) {
+            expiredRejected = true;
+            return http.Response(
+              loginFormHtml,
+              200,
+              headers: {'content-type': 'text/html; charset=utf-8'},
+            );
+          }
+
+          if (request.method == 'GET') {
+            return http.Response(
+              sampleForgotPage(),
+              200,
+              headers: {'content-type': 'text/html; charset=utf-8'},
+            );
+          }
+          return http.Response(
+            sampleForgotPage(alert: 'کد فیش فراموشی: 778899'),
+            200,
+            headers: {'content-type': 'text/html; charset=utf-8'},
+          );
+        }),
+      );
+
+      final client = CullinanPortalClient(transport: transport);
+      final store = MemorySessionStore();
+      await store.writeSession(
+        StoredSession(
+          accountId: '400123456',
+          cookies: const {'ASP.NET_SessionId': 'stale-session'},
+          establishedAt: DateTime.now().toUtc(),
+        ),
+      );
+      final manager = SessionManager(
+        client: client,
+        store: store,
+        solver: _FixedCaptchaSolver(),
+        clock: FixedServerClock.now(DateTime.utc(2026, 10, 20, 12)),
+      );
+
+      final outcome = await manager.withSession(
+        '400123456',
+        (s) => client.requestForgotReceipt(
+          s,
+          date: DateTime.utc(2026, 10, 18),
+          slot: MealSlot.lunch,
+        ),
+      );
+
+      expect(expiredRejected, isTrue);
+      expect(outcome, isA<ForgotReceiptSucceeded>());
+      expect((outcome as ForgotReceiptSucceeded).code, '778899');
+    });
+  });
+}
+
+class _FixedCaptchaSolver implements ChallengeSolver {
+  @override
+  Future<String?> solve(LoginChallenge challenge) async => '1234';
 }

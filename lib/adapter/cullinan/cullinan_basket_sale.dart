@@ -8,6 +8,7 @@
 /// buttons themselves.
 library;
 
+import '../../core/auth/session_manager.dart' show LoginRejectedException;
 import '../../core/meal/models.dart';
 import '../../core/portal/portal.dart';
 import '../../transport/http_transport.dart';
@@ -31,14 +32,13 @@ class CullinanBasketSale extends CullinanArea {
     }
 
     try {
+      applySession(session);
+
       final page = await transport.get(
         session.account,
         CullinanPaths.basketSale,
       );
-      if (page.looksLikeLoginPage) {
-        return const SaleListingRefused('نشست منقضی شده است.');
-      }
-      CullinanForms.rejectIfMessageLocked(page);
+      CullinanForms.rejectIfBounced(page);
 
       final jalaliDate = CullinanForms.jalaliOf(date);
 
@@ -56,10 +56,7 @@ class CullinanBasketSale extends CullinanArea {
         CullinanPaths.basketSale,
         body: step1Body,
       );
-
-      if (step1Response.looksLikeLoginPage) {
-        return const SaleListingRefused('نشست منقضی شده است.');
-      }
+      CullinanForms.rejectIfBounced(step1Response);
 
       final step1Alert = CullinanParser.parseSaleAlert(step1Response.body);
       if (step1Alert != null && step1Alert.isNotEmpty) {
@@ -99,10 +96,7 @@ class CullinanBasketSale extends CullinanArea {
         CullinanPaths.basketSale,
         body: step2Body,
       );
-
-      if (step2Response.looksLikeLoginPage) {
-        return const SaleListingRefused('نشست منقضی شده است.');
-      }
+      CullinanForms.rejectIfBounced(step2Response);
 
       final alert = CullinanParser.parseSaleAlert(step2Response.body);
       if (alert != null && alert.isNotEmpty) {
@@ -147,6 +141,11 @@ class CullinanBasketSale extends CullinanArea {
         CullinanPaths.basketSale,
         body: verifyBody,
       );
+      if (verifyResponse.looksLikeLoginPage) {
+        return const SaleListingAmbiguous(
+          'نشست در حین بررسی وضعیت منقضی شد؛ لطفاً صفحهٔ رزروها را تازه‌سازی کنید.',
+        );
+      }
       final verifyAlert = CullinanParser.parseSaleAlert(verifyResponse.body);
       if (verifyAlert != null && verifyAlert.isNotEmpty) {
         return SaleListingRefused(verifyAlert);
@@ -161,6 +160,8 @@ class CullinanBasketSale extends CullinanArea {
         'سامانه دانشگاه فروش این غذا در سبد را تأیید نکرد.',
       );
     } on PortalMessageGateException {
+      rethrow;
+    } on LoginRejectedException {
       rethrow;
     } on TransportException catch (e) {
       return SaleListingAmbiguous(e.message);
@@ -182,14 +183,13 @@ class CullinanBasketSale extends CullinanArea {
     }
 
     try {
+      applySession(session);
+
       final page = await transport.get(
         session.account,
         CullinanPaths.basketSale,
       );
-      if (page.looksLikeLoginPage) {
-        return const SaleListingRefused('نشست منقضی شده است.');
-      }
-      CullinanForms.rejectIfMessageLocked(page);
+      CullinanForms.rejectIfBounced(page);
 
       final jalaliDate = CullinanForms.jalaliOf(date);
 
@@ -207,10 +207,7 @@ class CullinanBasketSale extends CullinanArea {
         CullinanPaths.basketSale,
         body: step1Body,
       );
-
-      if (step1Response.looksLikeLoginPage) {
-        return const SaleListingRefused('نشست منقضی شده است.');
-      }
+      CullinanForms.rejectIfBounced(step1Response);
 
       final step1Alert = CullinanParser.parseSaleAlert(step1Response.body);
       if (step1Alert != null && step1Alert.isNotEmpty) {
@@ -254,10 +251,7 @@ class CullinanBasketSale extends CullinanArea {
         CullinanPaths.basketSale,
         body: step2Body,
       );
-
-      if (step2Response.looksLikeLoginPage) {
-        return const SaleListingRefused('نشست منقضی شده است.');
-      }
+      CullinanForms.rejectIfBounced(step2Response);
 
       final alert = CullinanParser.parseSaleAlert(step2Response.body);
       if (alert != null && alert.isNotEmpty) {
@@ -305,6 +299,11 @@ class CullinanBasketSale extends CullinanArea {
         CullinanPaths.basketSale,
         body: verifyBody,
       );
+      if (verifyResponse.looksLikeLoginPage) {
+        return const SaleListingAmbiguous(
+          'نشست در حین بررسی وضعیت منقضی شد؛ لطفاً صفحهٔ رزروها را تازه‌سازی کنید.',
+        );
+      }
       final verifyAlert = CullinanParser.parseSaleAlert(verifyResponse.body);
       if (verifyAlert != null && verifyAlert.isNotEmpty) {
         return SaleListingRefused(verifyAlert);
@@ -320,6 +319,8 @@ class CullinanBasketSale extends CullinanArea {
         'غذای مورد نظر در سامانه یافت نشد (احتمالاً به فروش رفته است).',
       );
     } on PortalMessageGateException {
+      rethrow;
+    } on LoginRejectedException {
       rethrow;
     } on TransportException catch (e) {
       return SaleListingAmbiguous(e.message);

@@ -311,6 +311,7 @@ class CullinanBasketBuy extends CullinanArea {
     required DateTime date,
     required String optionId,
   }) async {
+    applySession(session);
     final html = await _readBuyPage(session, date);
     return CullinanParser.heldOnBuyPage(html, optionId);
   }
@@ -385,9 +386,7 @@ class CullinanBasketBuy extends CullinanArea {
           // this as ambiguous would tombstone a listing that is still there.
           return const ClaimRejected('بارگذاری سلف موردنظر ناموفق بود.');
         }
-        if (switched.looksLikeLoginPage) {
-          return const ClaimRejected('نشست منقضی شده است.');
-        }
+        _rejectIfBounced(switched);
         if (!_isRenderedPage(switched) ||
             CullinanParser.buyPageDate(switched.body) != wantedDate) {
           return const ClaimRejected(
@@ -422,9 +421,7 @@ class CullinanBasketBuy extends CullinanArea {
       body: body,
     );
 
-    if (response.looksLikeLoginPage) {
-      return const ClaimRejected('نشست منقضی شده است.');
-    }
+    _rejectIfBounced(response);
 
     final error = _basketError(response.body);
     if (error != null) {

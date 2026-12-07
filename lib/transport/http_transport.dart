@@ -66,7 +66,9 @@ class TransportResponse {
 
   /// True when the body looks like the portal's login form, which is how a
   /// bounced request announces itself.
-  bool get looksLikeLoginPage => body.contains('txtUsernamePlain');
+  bool get looksLikeLoginPage =>
+      body.contains('txtUsernamePlain') ||
+      (body.contains('id="txtUsername"') && body.contains('btnLogin'));
 }
 
 /// The portal could not be reached, or answered unusably.

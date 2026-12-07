@@ -51,7 +51,7 @@ class DesktopPlatformBridge extends PlatformBridge {
   }) async => true;
 
   @override
-  Future<bool> startSmsUserConsent() async => false;
+  Future<bool> startSmsUserConsent({bool force = false}) async => false;
 
   @override
   Future<void> stopSmsUserConsent() async {}
@@ -65,6 +65,9 @@ class DesktopPlatformBridge extends PlatformBridge {
 
   @override
   void onOtpSmsReceived(void Function(String message)? handler) {}
+
+  @override
+  void onSmsConsentEnded(void Function(String reason)? handler) {}
 
   @override
   Future<bool> protectWebViewRenderer() async => false;

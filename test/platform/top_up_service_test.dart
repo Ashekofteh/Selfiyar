@@ -1,6 +1,8 @@
 import 'package:test/test.dart';
 
+import 'package:bahonar_nut/core/meal/models.dart';
 import 'package:bahonar_nut/core/portal/portal.dart';
+import 'package:bahonar_nut/core/auth/session.dart';
 import 'package:bahonar_nut/core/auth/session_manager.dart';
 import 'package:bahonar_nut/core/shared/time.dart';
 import 'package:bahonar_nut/core/finance/top_up.dart';
@@ -467,5 +469,98 @@ void main() {
 
       expect(await service.page(accountId), isNull);
     });
+
+    test('settle re-authenticates and completes verification when verifyTopUpPayment throws LoginRejectedException', () async {
+      final portal = _ExpiringVerifyPortal();
+      final store = MemorySessionStore();
+      await store.writeSession(
+        StoredSession(
+          accountId: accountId,
+          cookies: const {'ASP.NET_SessionId': 'expired'},
+          establishedAt: DateTime.now().toUtc(),
+        ),
+      );
+      final sessions = SessionManager(
+        client: portal,
+        store: store,
+        solver: _AlwaysSolve(),
+        clock: FixedServerClock.now(DateTime.utc(2026, 10, 21, 12)),
+      );
+      final service = TopUpService(
+        client: portal,
+        sessions: sessions,
+        verifyDelays: const [Duration.zero],
+      );
+
+      final report = await service.settle(
+        accountId: accountId,
+        amountRial: 150000,
+      );
+
+      expect(portal.loginCount, 1);
+      expect(report.isPaid, isTrue);
+      expect(report.balanceRial, 150000);
+    });
   });
+}
+
+class _AlwaysSolve implements ChallengeSolver {
+  @override
+  Future<String?> solve(LoginChallenge challenge) async => '1234';
+}
+
+class _ExpiringVerifyPortal extends _FailingTopUpPortal {
+  int loginCount = 0;
+
+  @override
+  Future<Session> completeLogin({
+    required String username,
+    required String password,
+    LoginChallengeResponse? challenge,
+  }) async {
+    loginCount++;
+    return Session(
+      account: username,
+      cookies: const {'ASP.NET_SessionId': 'fresh'},
+      establishedAt: DateTime.now().toUtc(),
+    );
+  }
+
+  @override
+  Future<List<TopUpPayment>> fetchTopUpPayments(Session session) async {
+    if (session.cookies['ASP.NET_SessionId'] == 'fresh') {
+      return const [
+        TopUpPayment(
+          amountRial: 150000,
+          status: TopUpStatus.paid,
+          hasVerifyButton: false,
+        ),
+      ];
+    }
+    return const [
+      TopUpPayment(
+        amountRial: 150000,
+        status: TopUpStatus.pending,
+        hasVerifyButton: true,
+      ),
+    ];
+  }
+
+  @override
+  Future<List<TopUpPayment>> verifyTopUpPayment(Session session) async {
+    if (session.cookies['ASP.NET_SessionId'] != 'fresh') {
+      throw const LoginRejectedException('نشست منقضی شده است.');
+    }
+    return const [
+      TopUpPayment(
+        amountRial: 150000,
+        status: TopUpStatus.paid,
+        hasVerifyButton: false,
+      ),
+    ];
+  }
+
+  @override
+  Future<Balance> fetchBalance(Session session) async =>
+      Balance(amountRial: 150000, fetchedAt: DateTime.utc(2026, 10, 21, 12));
 }

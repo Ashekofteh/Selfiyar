@@ -24,10 +24,11 @@ class CullinanAuth extends CullinanArea {
   Future<LoginChallenge?> beginLogin(String username) async {
     final accountId = username;
 
-    // A new attempt supersedes the page state from the previous one. Clearing
-    // it first means a failed beginLogin cannot leave a stale challenge that a
-    // later completeLogin might submit with the wrong key or viewstate.
+    // A new attempt supersedes the page state and any stale cookies from an
+    // earlier session. Clearing both first means a failed or restarted
+    // beginLogin starts clean when fetching the login page and CAPTCHA.
     _pendingLogins.remove(accountId);
+    transport.jars.remove(accountId);
 
     final response = await transport.get(accountId, CullinanPaths.login);
 
@@ -218,6 +219,7 @@ class CullinanAuth extends CullinanArea {
   }
 
   Future<void> logout(Session session) async {
+    applySession(session);
     // The portal exposes logout as a postback to a `ctl00$logout` event target.
     final page = await transport.get(
       session.account,

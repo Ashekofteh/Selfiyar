@@ -134,4 +134,69 @@ class SmsConsentStateTest {
         assertFalse(state.isInFlight)
         assertFalse(state.isDialogOpen)
     }
+
+    @Test
+    fun forceStartRefreshesInFlightSessionUnlessDialogOpen() {
+        val state = SmsConsentState(clockMs = { 2_000L })
+
+        val initial = state.beginStart()
+        assertEquals(SmsConsentState.StartAction.START_NEW, initial.action)
+        assertEquals(1L, initial.generation)
+
+        val forced = state.beginStart(force = true)
+        assertEquals(SmsConsentState.StartAction.START_NEW, forced.action)
+        assertEquals(2L, forced.generation)
+        assertTrue(state.isInFlight)
+
+        // Late failure from generation 1 must not clobber active generation 2.
+        state.onStartFailed(initial.generation)
+        assertTrue(state.isInFlight)
+        assertTrue(state.isCurrent(forced.generation))
+
+        // While a dialog is actively open, force start must not stomp on it.
+        assertEquals(2L, state.tryClaimDialogLaunch())
+        val whileDialogOpen = state.beginStart(force = true)
+        assertEquals(SmsConsentState.StartAction.IGNORE_DIALOG_OPEN, whileDialogOpen.action)
+        assertEquals(2L, whileDialogOpen.generation)
+    }
+
+    @Test
+    fun deferredConsentLaunchAndAbandonmentRecoverCleanly() {
+        val state = SmsConsentState(clockMs = { 3_000L })
+
+        // Case 1: Broadcast arrives while activity is paused -> defer and claim on resume.
+        val first = state.beginStart()
+        val deferredGen = state.tryDeferConsentLaunch()
+        assertEquals(first.generation, deferredGen)
+        assertFalse(state.isInFlight)
+        assertFalse(state.isDialogOpen)
+        assertTrue(state.hasPendingConsent)
+
+        assertTrue(state.tryClaimDeferredDialogLaunch(deferredGen!!))
+        assertFalse(state.hasPendingConsent)
+        assertTrue(state.isDialogOpen)
+
+        state.onDialogResult(deferredGen, "رمز پویا: 135790")
+        assertEquals("رمز پویا: 135790", state.consumePendingOtp())
+
+        // Case 2: Immediate claim pauses before startActivityForResult -> deferActiveLaunch -> resume -> abandoned.
+        val second = state.beginStart()
+        val claimedGen = state.tryClaimDialogLaunch()!!
+        assertTrue(state.deferActiveLaunch(claimedGen))
+        assertFalse(state.isDialogOpen)
+        assertTrue(state.hasPendingConsent)
+
+        assertTrue(state.tryClaimDeferredDialogLaunch(claimedGen))
+        assertTrue(state.isDialogOpen)
+
+        state.onDialogAbandoned(second.generation)
+        assertFalse(state.isDialogOpen)
+        assertFalse(state.isInFlight)
+        assertFalse(state.hasPendingConsent)
+
+        // Next start must immediately allocate a fresh active session.
+        val next = state.beginStart()
+        assertEquals(SmsConsentState.StartAction.START_NEW, next.action)
+        assertTrue(state.isInFlight)
+    }
 }

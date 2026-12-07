@@ -264,6 +264,20 @@ void main() {
         throwsA(isA<LoginRejectedException>()),
       );
     });
+
+    test('fetchBookableMenus rethrows LoginRejectedException when next-week POST bounces to login', () async {
+      final transport = serving([
+        currentWeek(),
+        '<html><body><input id="txtUsernamePlain" /></body></html>',
+      ]);
+
+      final client = CullinanPortalClient(transport: transport);
+
+      await expectLater(
+        () => client.fetchBookableMenus(session),
+        throwsA(isA<LoginRejectedException>()),
+      );
+    });
   });
 
   group('the read and the write agree on which week a meal is in', () {

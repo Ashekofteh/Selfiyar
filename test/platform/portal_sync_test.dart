@@ -514,5 +514,63 @@ void main() {
       expect(result.statusChanges.first.slot, MealSlot.dinner);
       expect(result.statusChanges.first.date, futureDay);
     });
+
+    test('re-authenticates when fetchTransactions throws LoginRejectedException mid-sync', () async {
+      portal.reservations = const [];
+      var threwBounce = false;
+      final bouncingPortal = _TransactionBouncingPortal(
+        onTx: (session) async {
+          if (!threwBounce) {
+            threwBounce = true;
+            throw const LoginRejectedException('نشست منقضی شده است.');
+          }
+          return [_tx(date: '1405/08/05', slot: MealSlot.lunch)];
+        },
+      );
+      final sessions = SessionManager(
+        client: bouncingPortal,
+        store: _AlwaysStore(),
+        solver: _NoopSolver(),
+        clock: FixedServerClock.now(DateTime.utc(2026, 10, 20, 12)),
+      );
+      final sync = PortalSync(
+        client: bouncingPortal,
+        sessions: sessions,
+        mealStore: store,
+      );
+
+      final result = await sync.sync('a1');
+
+      expect(result.ok, isTrue);
+      expect(threwBounce, isTrue);
+      expect(bouncingPortal.loginCount, 1);
+      final meal = store.find('a1', DateTime.utc(2026, 10, 27), MealSlot.lunch);
+      expect(meal, isNotNull);
+      expect(meal!.source, MealSource.basketPurchase);
+    });
   });
+}
+
+class _TransactionBouncingPortal extends _FakePortal {
+  _TransactionBouncingPortal({required this.onTx});
+
+  final Future<List<Transaction>> Function(Session session) onTx;
+  int loginCount = 0;
+
+  @override
+  Future<Session> completeLogin({
+    required String username,
+    required String password,
+    LoginChallengeResponse? challenge,
+  }) async {
+    loginCount++;
+    return super.completeLogin(
+      username: username,
+      password: password,
+      challenge: challenge,
+    );
+  }
+
+  @override
+  Future<List<Transaction>> fetchTransactions(Session session) => onTx(session);
 }

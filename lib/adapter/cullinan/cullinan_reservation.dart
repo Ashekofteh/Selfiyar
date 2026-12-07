@@ -178,6 +178,8 @@ class CullinanReservation extends CullinanArea {
         }
       } on PortalMessageGateException {
         rethrow;
+      } on LoginRejectedException {
+        rethrow;
       } catch (_) {
         // Next week is optional, but the caller must be told the coverage is
         // incomplete so it can avoid replacing a fuller cached answer.
@@ -337,6 +339,8 @@ class CullinanReservation extends CullinanArea {
         CullinanForms.rejectIfBounced(next);
         if (_weekCovers(next.body, date)) return next;
       } on PortalMessageGateException {
+        rethrow;
+      } on LoginRejectedException {
         rethrow;
       } catch (_) {
         // Fall through to the read that starts from a fresh page.

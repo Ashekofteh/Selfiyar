@@ -1,3 +1,4 @@
+import '../auth/session_manager.dart';
 import '../meal/models.dart';
 import '../portal/portal.dart';
 
@@ -45,13 +46,23 @@ class ClaimReconciler {
     required PortalClient client,
     required Session session,
     required Listing listing,
+    SessionManager? sessions,
   }) async {
     try {
-      final hold = await client.holdingsOnBuyPage(
-        session,
-        date: listing.date,
-        optionId: listing.option.id,
-      );
+      final hold = sessions != null
+          ? await sessions.withSession(
+              session.account,
+              (fresh) => client.holdingsOnBuyPage(
+                fresh,
+                date: listing.date,
+                optionId: listing.option.id,
+              ),
+            )
+          : await client.holdingsOnBuyPage(
+              session,
+              date: listing.date,
+              optionId: listing.option.id,
+            );
 
       // No row at all means the portal no longer shows this listing. It could
       // have been sold to someone else or withdrawn — either way it is not

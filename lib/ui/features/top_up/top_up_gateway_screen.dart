@@ -112,7 +112,9 @@ class TopUpGatewayScreen extends StatefulWidget {
     this.onAuthenticateBiometric,
     this.onReturned,
     this.onStartSmsUserConsent,
+    this.onRestartSmsUserConsent,
     this.onListenOtpSms,
+    this.onListenSmsConsentEnded,
     this.onStopSmsUserConsent,
     this.onSetWebViewCookies,
     this.onProtectWebViewRenderer,
@@ -153,8 +155,15 @@ class TopUpGatewayScreen extends StatefulWidget {
   /// Starts listening for SMS User Consent on Android.
   final Future<bool> Function()? onStartSmsUserConsent;
 
+  /// Restarts SMS User Consent with `force = true` when re-arming mid-payment.
+  final Future<bool> Function()? onRestartSmsUserConsent;
+
   /// Registers listener for OTP SMS received via SMS User Consent, or null to clear.
   final void Function(void Function(String message)? handler)? onListenOtpSms;
+
+  /// Registers listener invoked when SMS User Consent ends without yielding an SMS.
+  final void Function(void Function(String reason)? handler)?
+  onListenSmsConsentEnded;
 
   /// Stops SMS User Consent listening.
   final Future<void> Function()? onStopSmsUserConsent;
@@ -196,6 +205,10 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
   bool _hasVisitedBank = false;
   bool _portalPageStarted = false;
   bool _smsConsentStarted = false;
+  bool _smsConsentArmedForBankPage = false;
+  bool _smsConsentStopped = false;
+  int _smsConsentAutoRearmCount = 0;
+  static const int _maxSmsAutoRearms = 6;
   bool _rendererGone = false;
   bool _disposed = false;
   bool _showSavedCardsBar = true;
@@ -206,6 +219,7 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
   late List<SavedBankCard> _cards;
   Timer? _portalFallbackTimer;
   Timer? _sekaadBridgeTimer;
+  Timer? _smsRearmTimer;
 
   @override
   void initState() {
@@ -218,6 +232,7 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
 
     unawaited(_ensureSmsUserConsentStarted());
     widget.onListenOtpSms?.call(_handleIncomingSms);
+    widget.onListenSmsConsentEnded?.call(_handleSmsConsentEnded);
     widget.onListenWebViewRendererGone?.call(_handleWebViewRendererGone);
 
     if (_isDesktop) {
@@ -232,10 +247,21 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
   }
 
   Future<void> _ensureSmsUserConsentStarted({bool force = false}) async {
-    if ((!force && _smsConsentStarted) || _disposed || !mounted) return;
+    if ((!force && _smsConsentStarted) ||
+        _disposed ||
+        !mounted ||
+        _paymentSuccessDetected ||
+        _isReturningToPortal ||
+        _portalReturnCompleted) {
+      return;
+    }
     _smsConsentStarted = true;
+    _smsConsentStopped = false;
     try {
-      final started = await widget.onStartSmsUserConsent?.call();
+      final starter = force
+          ? (widget.onRestartSmsUserConsent ?? widget.onStartSmsUserConsent)
+          : widget.onStartSmsUserConsent;
+      final started = await starter?.call();
       if (started == false && !_disposed && mounted) {
         _smsConsentStarted = false;
       }
@@ -244,6 +270,55 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
         _smsConsentStarted = false;
       }
     }
+  }
+
+  void _stopSmsConsentForCompletedPayment() {
+    _smsRearmTimer?.cancel();
+    _smsRearmTimer = null;
+    _smsConsentStarted = false;
+    if (_smsConsentStopped) return;
+    _smsConsentStopped = true;
+    unawaited(widget.onStopSmsUserConsent?.call());
+  }
+
+  void _scheduleSmsConsentAutoRearm({required Duration delay}) {
+    if (_disposed ||
+        !mounted ||
+        _paymentSuccessDetected ||
+        _isReturningToPortal ||
+        _portalReturnCompleted ||
+        _receivedOtp != null) {
+      return;
+    }
+    if (_smsConsentAutoRearmCount >= _maxSmsAutoRearms) return;
+    _smsConsentAutoRearmCount += 1;
+    _smsRearmTimer?.cancel();
+    _smsRearmTimer = Timer(delay, () {
+      if (_disposed ||
+          !mounted ||
+          _paymentSuccessDetected ||
+          _isReturningToPortal ||
+          _portalReturnCompleted ||
+          _receivedOtp != null) {
+        return;
+      }
+      unawaited(_ensureSmsUserConsentStarted(force: true));
+    });
+  }
+
+  void _handleSmsConsentEnded(String reason) {
+    if (_disposed ||
+        !mounted ||
+        _paymentSuccessDetected ||
+        _isReturningToPortal ||
+        _portalReturnCompleted ||
+        _receivedOtp != null) {
+      return;
+    }
+    final delay = reason == 'timeout'
+        ? const Duration(milliseconds: 200)
+        : const Duration(milliseconds: 600);
+    _scheduleSmsConsentAutoRearm(delay: delay);
   }
 
   void _armSekaadBridgeTimer() {
@@ -427,6 +502,7 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
           setState(() => _isBridgingSekaad = false);
         }
       } else if (type == 'payment_success' || type == 'portal_return_success') {
+        _stopSmsConsentForCompletedPayment();
         if (type == 'payment_success') {
           if (mounted && !_paymentSuccessDetected) {
             setState(() => _paymentSuccessDetected = true);
@@ -451,6 +527,7 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
           }
         }
       } else if (type == 'portal_return_failure') {
+        _stopSmsConsentForCompletedPayment();
         if (mounted) {
           setState(() {
             _portalReturnCompleted = true;
@@ -614,15 +691,108 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
     });
 
     document.querySelectorAll('button, input[type="button"], a, .btn, span').forEach(btn => {
-      const text = (btn.innerText || btn.value || '').trim();
-      if (text.includes('رمز پویا') || text.includes('درخواست رمز') || text.includes('دریافت رمز')) {
+      if (looksLikeOtpRequestControl(btn)) {
         btn.removeEventListener('click', notifyOtpRequested);
         btn.addEventListener('click', notifyOtpRequested);
       }
     });
+
+    if (!window.__otpDelegationAttached) {
+      window.__otpDelegationAttached = true;
+      document.addEventListener('click', function(e) {
+        try {
+          const t = e.target;
+          const candidate = (t && t.closest)
+            ? t.closest('button, input, a, [role="button"], .btn, label, div, span')
+            : t;
+          if (looksLikeOtpRequestControl(candidate) || looksLikeOtpRequestControl(t)) {
+            notifyOtpRequested();
+          }
+        } catch (_) {}
+      }, true);
+      document.addEventListener('focusin', function(e) {
+        try {
+          if (looksLikeOtpInput(e.target)) {
+            notifyOtpRequested();
+          }
+        } catch (_) {}
+      }, true);
+    }
+  }
+
+  function normalizePersianText(str) {
+    return (str || '')
+      .toString()
+      .replace(/ي/g, 'ی')
+      .replace(/ك/g, 'ک')
+      .replace(/\u200c/g, ' ')
+      .toLowerCase();
+  }
+
+  function looksLikeOtpRequestControl(el) {
+    if (!el) return false;
+    const rawText = el.innerText || el.textContent || el.value ||
+      (el.getAttribute ? (el.getAttribute('aria-label') || el.getAttribute('title') || '') : '');
+    const normText = normalizePersianText(rawText);
+    if (
+      normText.includes('رمز پویا') ||
+      normText.includes('درخواست رمز') ||
+      normText.includes('دریافت رمز') ||
+      normText.includes('ارسال رمز') ||
+      normText.includes('رمز دوم') ||
+      normText.includes('رمز یکبار') ||
+      normText.includes('یکبار مصرف') ||
+      normText.includes('otp') ||
+      normText.includes('dynamic')
+    ) {
+      return true;
+    }
+    const meta = [
+      el.id || '',
+      el.getAttribute ? (el.getAttribute('name') || '') : '',
+      typeof el.className === 'string' ? el.className : '',
+      el.getAttribute ? (el.getAttribute('onclick') || '') : '',
+    ].join(' ').toLowerCase();
+    return (
+      meta.includes('otp') ||
+      meta.includes('harim') ||
+      meta.includes('dynamicpass') ||
+      meta.includes('secondpass') ||
+      meta.includes('sendpin') ||
+      meta.includes('requestpin') ||
+      (meta.includes('pin2') && (meta.includes('req') || meta.includes('send') || meta.includes('btn')))
+    );
+  }
+
+  function looksLikeOtpInput(el) {
+    if (!el || !el.tagName || el.tagName.toLowerCase() !== 'input') return false;
+    if (el.type === 'hidden') return false;
+    const ac = (el.getAttribute && el.getAttribute('autocomplete')) || '';
+    if (ac.toLowerCase() === 'one-time-code') return true;
+    const meta = [
+      el.id || '',
+      el.getAttribute ? (el.getAttribute('name') || '') : '',
+      el.getAttribute ? (el.getAttribute('placeholder') || '') : '',
+      el.getAttribute ? (el.getAttribute('aria-label') || '') : '',
+    ].join(' ');
+    const norm = normalizePersianText(meta);
+    return (
+      norm.includes('pin2') ||
+      norm.includes('otp') ||
+      norm.includes('secondpass') ||
+      norm.includes('secondpin') ||
+      norm.includes('رمز دوم') ||
+      norm.includes('رمز پویا') ||
+      norm.includes('رمز اینترنتی')
+    );
   }
 
   function notifyOtpRequested() {
+    const now = Date.now();
+    if (window.__lastOtpNotifyAt && (now - window.__lastOtpNotifyAt) < 3000) {
+      return;
+    }
+    window.__lastOtpNotifyAt = now;
     if (window.BankCardCaptureChannel) {
       window.BankCardCaptureChannel.postMessage(JSON.stringify({
         type: 'otp_requested'
@@ -1141,6 +1311,14 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
       }
     }
     await _autoFillCard(card);
+    if (!_disposed &&
+        mounted &&
+        _receivedOtp == null &&
+        !_paymentSuccessDetected &&
+        !_isReturningToPortal &&
+        !_portalReturnCompleted) {
+      unawaited(_ensureSmsUserConsentStarted(force: true));
+    }
   }
 
   Future<void> _promptSaveCardIfPending() async {
@@ -1290,6 +1468,7 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
   Future<void> _finishAndReturn() async {
     if (_isFinishing) return;
     _isFinishing = true;
+    _stopSmsConsentForCompletedPayment();
     _portalFallbackTimer?.cancel();
     _sekaadBridgeTimer?.cancel();
     if (!_disposed && mounted) setState(() {});
@@ -1387,6 +1566,7 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
     if (_disposed) return;
 
     if (_isPortalUrl(url)) {
+      _stopSmsConsentForCompletedPayment();
       _sekaadBridgeTimer?.cancel();
       if (isPageStart) {
         _portalPageStarted = true;
@@ -1404,6 +1584,7 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
     }
 
     if (isSekaadReturnUrl(url)) {
+      _stopSmsConsentForCompletedPayment();
       _sekaadBridgeTimer?.cancel();
       if ((!_isReturningToPortal || _isBridgingSekaad) && mounted) {
         setState(() {
@@ -1422,6 +1603,7 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
           Uri.tryParse(url.trim())?.path.toLowerCase().contains('/terminal') ??
           false;
       if (_hasVisitedBank && !isTerminal) {
+        _stopSmsConsentForCompletedPayment();
         _sekaadBridgeTimer?.cancel();
         if ((!_isReturningToPortal || _isBridgingSekaad) && mounted) {
           setState(() {
@@ -1456,6 +1638,15 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
         _isBridgingSekaad = false;
       }
       unawaited(widget.onProtectWebViewRenderer?.call());
+      if (isPageFinish &&
+          !_smsConsentArmedForBankPage &&
+          _receivedOtp == null &&
+          !_paymentSuccessDetected &&
+          !_isReturningToPortal &&
+          !_portalReturnCompleted) {
+        _smsConsentArmedForBankPage = true;
+        unawaited(_ensureSmsUserConsentStarted(force: true));
+      }
     }
   }
 
@@ -1510,7 +1701,14 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
   void _handleIncomingSms(String sms) {
     if (!mounted || _disposed) return;
     final code = extractOtpCode(sms);
-    if (code == null || code.isEmpty) return;
+    if (code == null || code.isEmpty) {
+      // A non-OTP SMS (e.g. a delayed debit alert from a prior payment)
+      // consumes Play Services' one-shot User Consent session; re-arm
+      // automatically so the incoming OTP SMS can still show the popup.
+      _scheduleSmsConsentAutoRearm(delay: const Duration(milliseconds: 600));
+      return;
+    }
+    _smsRearmTimer?.cancel();
     setState(() {
       _receivedOtp = code;
     });
@@ -1668,8 +1866,11 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
       _error = null;
       _hasVisitedBank = false;
       _portalPageStarted = false;
+      _smsConsentArmedForBankPage = false;
+      _smsConsentAutoRearmCount = 0;
       _isBridgingSekaad = isSekaadGatewayUrl(widget.gateway.toString());
     });
+    unawaited(_ensureSmsUserConsentStarted(force: true));
     if (_isBridgingSekaad) {
       _armSekaadBridgeTimer();
     }
@@ -1700,8 +1901,10 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
     _disposed = true;
     _portalFallbackTimer?.cancel();
     _sekaadBridgeTimer?.cancel();
-    unawaited(widget.onStopSmsUserConsent?.call());
+    _smsRearmTimer?.cancel();
+    _stopSmsConsentForCompletedPayment();
     widget.onListenOtpSms?.call(null);
+    widget.onListenSmsConsentEnded?.call(null);
     widget.onListenWebViewRendererGone?.call(null);
     unawaited(widget.onCleanupPaymentWebView?.call());
     final controller = _controller;

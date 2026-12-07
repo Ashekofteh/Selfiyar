@@ -107,9 +107,10 @@ class PlatformChannel(
 
                 // --- SMS User Consent ---
                 "startSmsUserConsent" -> {
+                    val force = call.argument<Boolean>("force") ?: false
                     val activity = context as? MainActivity
                     if (activity != null) {
-                        activity.startSmsUserConsent(result)
+                        activity.startSmsUserConsent(result, force = force)
                     } else {
                         result.success(false)
                     }

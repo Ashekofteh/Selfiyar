@@ -111,6 +111,7 @@ class CullinanClient implements PortalClient {
     Session session,
     Future<T> Function() action,
   ) async {
+    transport.restoreSession(session.account, session.cookies);
     try {
       return await action();
     } on PortalMessageGateException catch (e) {

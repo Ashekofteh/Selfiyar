@@ -659,5 +659,25 @@ void main() {
         );
       },
     );
+
+    test('beginTopUp throws LoginRejectedException when step 2 redirects to login page', () async {
+      final client = CullinanPortalClient(
+        transport: serving(
+          [
+            amountPage(),
+            amountPage(),
+            confirmationPage(),
+            '__GATEWAY__',
+          ],
+          gateway: 'https://nut.uk.ac.ir/?ReturnUrl=%2FePay%2FePay_Payment.aspx',
+        ),
+      );
+
+      final page = await client.fetchTopUpPage(session);
+      await expectLater(
+        () => client.beginTopUp(session, 150000, page.banks.first),
+        throwsA(isA<LoginRejectedException>()),
+      );
+    });
   });
 }

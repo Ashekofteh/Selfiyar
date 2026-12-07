@@ -62,12 +62,17 @@ void main() {
       expect(await bridge.authenticateBiometric(), isFalse);
     });
 
-    test('startSmsUserConsent invokes channel and returns bool', () async {
+    test('startSmsUserConsent invokes channel with optional force flag and returns bool', () async {
       final bridge = PlatformBridge(channel: channel);
 
       smsConsentShouldSucceed = true;
       expect(await bridge.startSmsUserConsent(), isTrue);
       expect(calls.last.method, equals('startSmsUserConsent'));
+      expect(calls.last.arguments, isNull);
+
+      expect(await bridge.startSmsUserConsent(force: true), isTrue);
+      expect(calls.last.method, equals('startSmsUserConsent'));
+      expect(calls.last.arguments, equals({'force': true}));
 
       smsConsentShouldSucceed = false;
       expect(await bridge.startSmsUserConsent(), isFalse);
@@ -129,16 +134,55 @@ void main() {
       expect(receivedMessage, isNull);
     });
 
+    test('onSmsConsentEnded dispatches reasons and clears when passed null', () async {
+      final bridge = PlatformBridge(channel: channel);
+      String? endedReason;
+
+      bridge.onSmsConsentEnded((reason) {
+        endedReason = reason;
+      });
+
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .handlePlatformMessage(
+            'ir.ac.uk.bahonar_nut/platform',
+            const StandardMethodCodec().encodeMethodCall(
+              const MethodCall('onSmsConsentEnded', 'cancelled'),
+            ),
+            (data) {},
+          );
+
+      expect(endedReason, equals('cancelled'));
+
+      endedReason = null;
+      bridge.onSmsConsentEnded(null);
+
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .handlePlatformMessage(
+            'ir.ac.uk.bahonar_nut/platform',
+            const StandardMethodCodec().encodeMethodCall(
+              const MethodCall('onSmsConsentEnded', 'timeout'),
+            ),
+            (data) {},
+          );
+
+      expect(endedReason, isNull);
+    });
+
     test(
       'DesktopPlatformBridge handles SMS consent methods as safe no-op',
       () async {
         final desktopBridge = DesktopPlatformBridge();
         expect(await desktopBridge.startSmsUserConsent(), isFalse);
+        expect(await desktopBridge.startSmsUserConsent(force: true), isFalse);
         await desktopBridge.stopSmsUserConsent();
 
         var received = false;
         desktopBridge.onOtpSmsReceived((_) => received = true);
         expect(received, isFalse);
+
+        var ended = false;
+        desktopBridge.onSmsConsentEnded((_) => ended = true);
+        expect(ended, isFalse);
 
         expect(await desktopBridge.protectWebViewRenderer(), isFalse);
         await desktopBridge.cleanupPaymentWebView();

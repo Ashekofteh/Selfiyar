@@ -589,6 +589,31 @@ void main() {
       );
     });
 
+    test('automatic CAPTCHA misread retries silently and succeeds', () async {
+      client.completeLoginExceptions.addAll([
+        const LoginRejectedException('کد امنیتی صحیح نمی باشد'),
+        const LoginRejectedException('کد امنیتی صحیح نمی باشد'),
+      ]);
+      await store.writeCredentials(
+        'a1',
+        const Credentials(studentId: 'x', password: 'pw'),
+      );
+
+      final manager = buildManager(
+        client: client,
+        store: store,
+        solver: solver,
+      );
+      final result = await manager.ensureSession('a1');
+
+      expect(result, isA<SessionReady>());
+      expect(
+        client.completeLoginCount,
+        3,
+        reason: 'initial attempt plus 2 automatic CAPTCHA retries',
+      );
+    });
+
     test(
       'solver declining -> the challenge comes back for the student',
       () async {

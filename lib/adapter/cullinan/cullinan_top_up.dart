@@ -7,7 +7,10 @@
 library;
 
 import '../../core/auth/session_manager.dart'
-    show PortalUnreachableException, TopUpRejectedException;
+    show
+        LoginRejectedException,
+        PortalUnreachableException,
+        TopUpRejectedException;
 import '../../core/finance/top_up.dart';
 import '../../core/portal/portal.dart';
 import '../../transport/html_parsing.dart';
@@ -158,12 +161,35 @@ class CullinanTopUp extends CullinanArea {
       // location is read and handed to the WebView instead.
       followRedirects: false,
     );
+    CullinanForms.rejectIfBounced(response);
 
     final location = response.headers['location'];
     if (location == null || location.isEmpty) {
       throw const TopUpRejectedException(
         'درگاه پرداخت پاسخ نداد. لطفاً دوباره تلاش کنید.',
       );
+    }
+
+    final resolvedLocation = transport.resolve(location);
+    if (resolvedLocation.host.toLowerCase() ==
+        transport.baseUri.host.toLowerCase()) {
+      final lowerPath = resolvedLocation.path.toLowerCase();
+      final hasReturnUrl = resolvedLocation.queryParameters.keys.any(
+        (k) => k.toLowerCase() == 'returnurl',
+      );
+      if (hasReturnUrl ||
+          lowerPath == '/' ||
+          lowerPath.endsWith('/default.aspx') ||
+          lowerPath.endsWith('/login.aspx')) {
+        throw const LoginRejectedException('نشست منقضی شده است.');
+      }
+      if (lowerPath.endsWith('/mymessage.aspx')) {
+        final gatePage = await transport.get(
+          session.account,
+          CullinanPaths.messages,
+        );
+        CullinanForms.rejectIfBounced(gatePage);
+      }
     }
 
     final gateway = Uri.tryParse(location);

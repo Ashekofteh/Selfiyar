@@ -2,12 +2,17 @@ import 'dart:io';
 
 import 'package:bahonar_nut/adapter/cullinan/cullinan_client.dart';
 import 'package:bahonar_nut/adapter/cullinan/cullinan_parser.dart';
+import 'package:bahonar_nut/core/auth/session.dart';
+import 'package:bahonar_nut/core/auth/session_manager.dart';
 import 'package:bahonar_nut/core/meal/models.dart';
 import 'package:bahonar_nut/core/portal/portal.dart';
+import 'package:bahonar_nut/core/shared/time.dart';
 import 'package:bahonar_nut/transport/http_transport.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:test/test.dart';
+
+import '../../helpers/memory_stores.dart';
 
 void main() {
   final session = Session(
@@ -427,7 +432,7 @@ void main() {
       );
     });
 
-    test('refuses when redirected to login page due to expired session', () async {
+    test('throws LoginRejectedException when redirected to login page due to expired session', () async {
       final loginHtml =
           '<html><input name="txtUsernamePlain" id="txtUsernamePlain" /></html>';
       final transport = PortalTransport(
@@ -442,14 +447,14 @@ void main() {
       );
 
       final client = CullinanPortalClient(transport: transport);
-      final result = await client.listMealForSale(
-        session,
-        date: DateTime.utc(2026, 10, 25),
-        slot: MealSlot.lunch,
+      await expectLater(
+        () => client.listMealForSale(
+          session,
+          date: DateTime.utc(2026, 10, 25),
+          slot: MealSlot.lunch,
+        ),
+        throwsA(isA<LoginRejectedException>()),
       );
-
-      expect(result, isA<SaleListingRefused>());
-      expect((result as SaleListingRefused).reason, contains('نشست'));
     });
 
     test('returns ambiguous on transport exception', () async {
@@ -699,7 +704,7 @@ void main() {
       );
     });
 
-    test('refuses when redirected to login page due to expired session', () async {
+    test('throws LoginRejectedException when redirected to login page due to expired session', () async {
       final loginHtml =
           '<html><input name="txtUsernamePlain" id="txtUsernamePlain" /></html>';
       final transport = PortalTransport(
@@ -714,14 +719,14 @@ void main() {
       );
 
       final client = CullinanPortalClient(transport: transport);
-      final result = await client.removeFromSale(
-        session,
-        date: DateTime.utc(2026, 10, 25),
-        slot: MealSlot.lunch,
+      await expectLater(
+        () => client.removeFromSale(
+          session,
+          date: DateTime.utc(2026, 10, 25),
+          slot: MealSlot.lunch,
+        ),
+        throwsA(isA<LoginRejectedException>()),
       );
-
-      expect(result, isA<SaleListingRefused>());
-      expect((result as SaleListingRefused).reason, contains('نشست'));
     });
 
     test('returns ambiguous on transport exception', () async {
@@ -1022,4 +1027,230 @@ void main() {
       expect(postCount, 3);
     });
   });
+
+  group('expired session recovery and restored cookies', () {
+    test('throws LoginRejectedException on step 1 or step 2 login bounce in listMealForSale and removeFromSale', () async {
+      const loginHtml =
+          '<html><input name="txtUsernamePlain" id="txtUsernamePlain" /></html>';
+
+      for (final bounceAtStep in [1, 2]) {
+        for (final isRemove in [false, true]) {
+          var postCount = 0;
+          final transport = PortalTransport(
+            baseUri: Uri.parse('https://nut.uk.ac.ir/'),
+            httpClient: MockClient((request) async {
+              if (request.method == 'GET') {
+                return http.Response(
+                  sampleSalePage(),
+                  200,
+                  headers: {'content-type': 'text/html; charset=utf-8'},
+                );
+              }
+              postCount++;
+              if (postCount == bounceAtStep) {
+                return http.Response(
+                  loginHtml,
+                  200,
+                  headers: {'content-type': 'text/html; charset=utf-8'},
+                );
+              }
+              return http.Response(
+                sampleSalePage(
+                  hasSellButton: !isRemove,
+                  hasCancelButton: isRemove,
+                ),
+                200,
+                headers: {'content-type': 'text/html; charset=utf-8'},
+              );
+            }),
+          );
+
+          final client = CullinanPortalClient(transport: transport);
+          await expectLater(
+            () => isRemove
+                ? client.removeFromSale(
+                    session,
+                    date: DateTime.utc(2026, 10, 25),
+                    slot: MealSlot.lunch,
+                  )
+                : client.listMealForSale(
+                    session,
+                    date: DateTime.utc(2026, 10, 25),
+                    slot: MealSlot.lunch,
+                  ),
+            throwsA(isA<LoginRejectedException>()),
+          );
+        }
+      }
+    });
+
+    test('returns SaleListingAmbiguous when verification reload bounces to login', () async {
+      const loginHtml =
+          '<html><input name="txtUsernamePlain" id="txtUsernamePlain" /></html>';
+      var postCount = 0;
+      final transport = PortalTransport(
+        baseUri: Uri.parse('https://nut.uk.ac.ir/'),
+        httpClient: MockClient((request) async {
+          if (request.method == 'GET') {
+            return http.Response(
+              sampleSalePage(),
+              200,
+              headers: {'content-type': 'text/html; charset=utf-8'},
+            );
+          }
+          postCount++;
+          if (postCount == 1) {
+            return http.Response(
+              sampleSalePage(hasSellButton: true),
+              200,
+              headers: {'content-type': 'text/html; charset=utf-8'},
+            );
+          }
+          if (postCount == 2) {
+            // Confirm returns neutral page so step 3 verify reload runs.
+            return http.Response(
+              sampleSalePage(hasSellButton: false, hasCancelButton: false),
+              200,
+              headers: {'content-type': 'text/html; charset=utf-8'},
+            );
+          }
+          return http.Response(
+            loginHtml,
+            200,
+            headers: {'content-type': 'text/html; charset=utf-8'},
+          );
+        }),
+      );
+
+      final client = CullinanPortalClient(transport: transport);
+      final result = await client.listMealForSale(
+        session,
+        date: DateTime.utc(2026, 10, 25),
+        slot: MealSlot.lunch,
+      );
+
+      expect(postCount, 3);
+      expect(result, isA<SaleListingAmbiguous>());
+    });
+
+    test('SessionManager.withSession transparently recovers expired sessions for listMealForSale and removeFromSale', () async {
+      const loginFormHtml = '''
+<html><body>
+<input type="hidden" name="__VIEWSTATE" value="VS_LOGIN" />
+<input type="hidden" name="__VIEWSTATEGENERATOR" value="GEN_LOGIN" />
+<input name="txtUsernamePlain" id="txtUsernamePlain" />
+<textarea name="loginSecurtxt" id="loginSecurtxt">False</textarea>
+</body></html>''';
+
+      for (final isRemove in [false, true]) {
+        var expiredRejected = false;
+        final transport = PortalTransport(
+          baseUri: Uri.parse('https://nut.uk.ac.ir/'),
+          httpClient: MockClient((request) async {
+            if (request.url.path == '/' && request.method == 'GET') {
+              return http.Response(
+                loginFormHtml,
+                200,
+                headers: {
+                  'content-type': 'text/html; charset=utf-8',
+                  'set-cookie': 'ASP.NET_SessionId=fresh-session; path=/',
+                },
+              );
+            }
+            if (request.url.path == '/UserControls/Captcha.ashx') {
+              return http.Response.bytes(
+                [1, 2, 3, 4],
+                200,
+                headers: {'content-type': 'image/gif'},
+              );
+            }
+            if (request.url.path == '/' && request.method == 'POST') {
+              return http.Response(
+                '<html><body>Reservation Hub</body></html>',
+                200,
+                headers: {'content-type': 'text/html; charset=utf-8'},
+              );
+            }
+
+            final cookie = request.headers['cookie'] ?? '';
+            if (!cookie.contains('fresh-session')) {
+              expiredRejected = true;
+              return http.Response(
+                loginFormHtml,
+                200,
+                headers: {'content-type': 'text/html; charset=utf-8'},
+              );
+            }
+
+            if (request.method == 'GET') {
+              return http.Response(
+                sampleSalePage(),
+                200,
+                headers: {'content-type': 'text/html; charset=utf-8'},
+              );
+            }
+            if (request.body.contains('btnFoodSell') ||
+                request.body.contains('btnCancel')) {
+              return http.Response(
+                sampleSalePage(
+                  alert: isRemove
+                      ? 'غذا با موفقیت از سبد خارج شد.'
+                      : 'غذا با موفقیت در سبد قرار گرفت.',
+                ),
+                200,
+                headers: {'content-type': 'text/html; charset=utf-8'},
+              );
+            }
+            return http.Response(
+              sampleSalePage(
+                hasSellButton: !isRemove,
+                hasCancelButton: isRemove,
+              ),
+              200,
+              headers: {'content-type': 'text/html; charset=utf-8'},
+            );
+          }),
+        );
+
+        final client = CullinanPortalClient(transport: transport);
+        final store = MemorySessionStore();
+        await store.writeSession(
+          StoredSession(
+            accountId: '400123456',
+            cookies: const {'ASP.NET_SessionId': 'stale-session'},
+            establishedAt: DateTime.now().toUtc(),
+          ),
+        );
+        final manager = SessionManager(
+          client: client,
+          store: store,
+          solver: _FixedCodeSolver(),
+          clock: FixedServerClock.now(DateTime.utc(2026, 10, 20, 12)),
+        );
+
+        final result = await manager.withSession(
+          '400123456',
+          (s) => isRemove
+              ? client.removeFromSale(
+                  s,
+                  date: DateTime.utc(2026, 10, 25),
+                  slot: MealSlot.lunch,
+                )
+              : client.listMealForSale(
+                  s,
+                  date: DateTime.utc(2026, 10, 25),
+                  slot: MealSlot.lunch,
+                ),
+        );
+
+        expect(expiredRejected, isTrue);
+        expect(result, isA<SaleListingSucceeded>());
+      }
+    });
+  });
+}
+
+class _FixedCodeSolver implements ChallengeSolver {
+  @override
+  Future<String?> solve(LoginChallenge challenge) async => '1234';
 }

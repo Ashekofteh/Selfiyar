@@ -21,7 +21,9 @@ void main() {
     List<SavedBankCard> savedCards = const [card1],
     Future<bool> Function()? onAuthenticateBiometric,
     Future<bool> Function()? onStartSmsUserConsent,
+    Future<bool> Function()? onRestartSmsUserConsent,
     void Function(void Function(String message)? handler)? onListenOtpSms,
+    void Function(void Function(String reason)? handler)? onListenSmsConsentEnded,
     Future<void> Function()? onStopSmsUserConsent,
     Future<void> Function()? onCleanupPaymentWebView,
     void Function(void Function(bool didCrash)? handler)?
@@ -44,7 +46,9 @@ void main() {
         autoLaunchBrowser: false,
         onAuthenticateBiometric: onAuthenticateBiometric,
         onStartSmsUserConsent: onStartSmsUserConsent,
+        onRestartSmsUserConsent: onRestartSmsUserConsent,
         onListenOtpSms: onListenOtpSms,
+        onListenSmsConsentEnded: onListenSmsConsentEnded,
         onStopSmsUserConsent: onStopSmsUserConsent,
         onCleanupPaymentWebView: onCleanupPaymentWebView,
         onListenWebViewRendererGone: onListenWebViewRendererGone,
@@ -248,6 +252,86 @@ void main() {
         await tester.pumpAndSettle();
         expect(cleanupCount, equals(2));
         expect(currentRendererCallback, isNull);
+      },
+    );
+
+    testWidgets(
+      'auto-rearms SMS User Consent after non-OTP debit SMS and ended sessions',
+      (tester) async {
+        void Function(String message)? smsCallback;
+        void Function(String reason)? endedCallback;
+        var initialStartCount = 0;
+        var forceRestartCount = 0;
+
+        await tester.pumpWidget(
+          createTestWidget(
+            onStartSmsUserConsent: () async {
+              initialStartCount++;
+              return true;
+            },
+            onRestartSmsUserConsent: () async {
+              forceRestartCount++;
+              return true;
+            },
+            onListenOtpSms: (callback) => smsCallback = callback,
+            onListenSmsConsentEnded: (callback) => endedCallback = callback,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(initialStartCount, equals(1));
+        expect(forceRestartCount, equals(0));
+
+        // Simulate a delayed debit alert SMS from a previous payment (no OTP code).
+        smsCallback!('بانک سامان: برداشت وجه مبلغ ۱۵٬۰۰۰ تومان با موفقیت انجام شد.');
+        await tester.pump(const Duration(milliseconds: 700));
+        expect(forceRestartCount, equals(1));
+        expect(find.textContaining('رمز دوم پویا:'), findsNothing);
+
+        // Simulate user cancelling or Play Services timing out before OTP arrives.
+        endedCallback!('cancelled');
+        await tester.pump(const Duration(milliseconds: 700));
+        expect(forceRestartCount, equals(2));
+
+        endedCallback!('timeout');
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(forceRestartCount, equals(3));
+
+        // Now the real OTP SMS arrives.
+        smsCallback!('بانک سامان: رمز پویا 314159');
+        await tester.pumpAndSettle();
+        expect(find.textContaining('رمز دوم پویا: ۳۱۴۱۵۹'), findsOneWidget);
+
+        // Once OTP has been received, ended notifications must not re-arm.
+        endedCallback!('cancelled');
+        await tester.pump(const Duration(milliseconds: 700));
+        expect(forceRestartCount, equals(3));
+      },
+    );
+
+    testWidgets(
+      're-arms SMS User Consent immediately after saved card biometric autofill',
+      (tester) async {
+        var forceRestartCount = 0;
+
+        await tester.pumpWidget(
+          createTestWidget(
+            onAuthenticateBiometric: () async => true,
+            onStartSmsUserConsent: () async => true,
+            onRestartSmsUserConsent: () async {
+              forceRestartCount++;
+              return true;
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(forceRestartCount, equals(0));
+
+        await tester.tap(find.text('کارت اصلی سامان (۳۷۶۹)'));
+        await tester.pumpAndSettle();
+
+        expect(forceRestartCount, equals(1));
       },
     );
   });
