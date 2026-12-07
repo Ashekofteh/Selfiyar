@@ -76,6 +76,66 @@ void main() {
       expect(info.assets['macos'], 'https://example.com/selfiyar-macos.zip');
       expect(info.assets['ios'], 'https://example.com/selfiyar-ios.ipa');
     });
+
+    test('parses versioned GitHub release asset names', () {
+      final json = {
+        'tag_name': 'v3.0.4',
+        'name': 'سِلفیار نسخه ۳.۰.۴ (v3.0.4)',
+        'body': 'Notes here',
+        'html_url': 'https://github.com/Ashekofteh/Selfiyar/releases/tag/v3.0.4',
+        'published_at': '2026-12-07T00:00:00Z',
+        'assets': [
+          {
+            'name': 'selfiyar-v3.0.4.apk',
+            'browser_download_url':
+                'https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4.apk',
+          },
+          {
+            'name': 'selfiyar-v3.0.4-windows-x64.zip',
+            'browser_download_url':
+                'https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4-windows-x64.zip',
+          },
+          {
+            'name': 'selfiyar-v3.0.4-linux-x64.tar.gz',
+            'browser_download_url':
+                'https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4-linux-x64.tar.gz',
+          },
+          {
+            'name': 'selfiyar-v3.0.4-macos.zip',
+            'browser_download_url':
+                'https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4-macos.zip',
+          },
+          {
+            'name': 'selfiyar-v3.0.4-ios.ipa',
+            'browser_download_url':
+                'https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4-ios.ipa',
+          },
+        ],
+      };
+
+      final info = AppReleaseInfo.fromGitHubRelease(json);
+      expect(info.version, '3.0.4');
+      expect(
+        info.assets['android'],
+        'https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4.apk',
+      );
+      expect(
+        info.assets['windows'],
+        'https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4-windows-x64.zip',
+      );
+      expect(
+        info.assets['linux'],
+        'https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4-linux-x64.tar.gz',
+      );
+      expect(
+        info.assets['macos'],
+        'https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4-macos.zip',
+      );
+      expect(
+        info.assets['ios'],
+        'https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4-ios.ipa',
+      );
+    });
   });
 
   group('isNewerVersion', () {

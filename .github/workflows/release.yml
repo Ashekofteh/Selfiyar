@@ -10,8 +10,32 @@ permissions:
   contents: write
 
 jobs:
+  resolve-version:
+    name: Resolve Release Version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Compute Release Tag
+        id: meta
+        run: |
+          CURRENT_VERSION=$(sed -n 's/^version: \([0-9.]*\).*/\1/p' pubspec.yaml)
+          CURRENT_VERSION="${CURRENT_VERSION:-2.0.0}"
+          if [[ "${GITHUB_REF:-}" == refs/tags/* ]]; then
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+          else
+            RELEASE_TAG="v${CURRENT_VERSION}-pre"
+          fi
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release_tag=${RELEASE_TAG}"
+
   build-android:
     name: Build Android APK
+    needs: [resolve-version]
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -70,9 +94,11 @@ jobs:
         run: flutter build apk --release --target-platform android-arm64,android-arm --split-debug-info=build/app/outputs/symbols --android-skip-build-dependency-validation
 
       - name: Prepare Release Artifacts
+        env:
+          RELEASE_TAG: ${{ needs.resolve-version.outputs.release_tag }}
         run: |
           mkdir -p release-output
-          cp build/app/outputs/flutter-apk/app-release.apk release-output/selfiyar.apk
+          cp build/app/outputs/flutter-apk/app-release.apk "release-output/selfiyar-${RELEASE_TAG}.apk"
 
       - name: Upload Android APK Artifact
         uses: actions/upload-artifact@v4
@@ -88,6 +114,7 @@ jobs:
 
   build-windows:
     name: Build Windows Desktop (x64)
+    needs: [resolve-version]
     runs-on: windows-latest
     timeout-minutes: 30
 
@@ -111,19 +138,22 @@ jobs:
 
       - name: Package Windows ZIP
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ needs.resolve-version.outputs.release_tag }}
         run: |
           $releaseDir = "build\windows\x64\runner\Release"
           Copy-Item "$releaseDir\bahonar_nut.exe" "$releaseDir\Selfiyar.exe" -Force
-          Compress-Archive -Path "$releaseDir\*" -DestinationPath "selfiyar-windows-x64.zip" -Force
+          Compress-Archive -Path "$releaseDir\*" -DestinationPath "selfiyar-$($env:RELEASE_TAG)-windows-x64.zip" -Force
 
       - name: Upload Windows ZIP Artifact
         uses: actions/upload-artifact@v4
         with:
           name: selfiyar-windows-zip
-          path: selfiyar-windows-x64.zip
+          path: selfiyar-${{ needs.resolve-version.outputs.release_tag }}-windows-x64.zip
 
   build-macos:
     name: Build macOS Desktop
+    needs: [resolve-version]
     runs-on: macos-latest
     timeout-minutes: 30
     # Best-effort for master prereleases, but a tag release advertises all
@@ -150,12 +180,14 @@ jobs:
         run: flutter build macos --release
 
       - name: Package macOS Application Bundle
+        env:
+          RELEASE_TAG: ${{ needs.resolve-version.outputs.release_tag }}
         run: |
           cd build/macos/Build/Products/Release
           if [ -d "Selfiyar.app" ]; then
-            ditto -c -k --sequesterRsrc --keepParent Selfiyar.app ../../../../../selfiyar-macos.zip
+            ditto -c -k --sequesterRsrc --keepParent Selfiyar.app "../../../../../selfiyar-${RELEASE_TAG}-macos.zip"
           elif [ -d "bahonar_nut.app" ]; then
-            ditto -c -k --sequesterRsrc --keepParent bahonar_nut.app ../../../../../selfiyar-macos.zip
+            ditto -c -k --sequesterRsrc --keepParent bahonar_nut.app "../../../../../selfiyar-${RELEASE_TAG}-macos.zip"
           fi
           cd ../../../../..
 
@@ -163,10 +195,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: selfiyar-macos-zip
-          path: selfiyar-macos.zip
+          path: selfiyar-${{ needs.resolve-version.outputs.release_tag }}-macos.zip
 
   build-linux:
     name: Build Linux Desktop (x64)
+    needs: [resolve-version]
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -197,6 +230,8 @@ jobs:
         run: flutter build linux --release
 
       - name: Package Linux Relocatable Tarball (.tar.gz)
+        env:
+          RELEASE_TAG: ${{ needs.resolve-version.outputs.release_tag }}
         run: |
           BUNDLE_DIR="build/linux/x64/release/bundle"
           if [ -f "$BUNDLE_DIR/bahonar_nut" ] && [ ! -f "$BUNDLE_DIR/Selfiyar" ]; then
@@ -212,16 +247,17 @@ jobs:
           echo "Type=Application" >> "$BUNDLE_DIR/Selfiyar.desktop"
           echo "Categories=Utility;" >> "$BUNDLE_DIR/Selfiyar.desktop"
           chmod +x "$BUNDLE_DIR/Selfiyar" "$BUNDLE_DIR/bahonar_nut"
-          tar -czvf selfiyar-linux-x64.tar.gz -C build/linux/x64/release bundle
+          tar -czvf "selfiyar-${RELEASE_TAG}-linux-x64.tar.gz" -C build/linux/x64/release bundle
 
       - name: Upload Linux TAR.GZ Artifact
         uses: actions/upload-artifact@v4
         with:
           name: selfiyar-linux-tar
-          path: selfiyar-linux-x64.tar.gz
+          path: selfiyar-${{ needs.resolve-version.outputs.release_tag }}-linux-x64.tar.gz
 
   build-ios:
     name: Build iOS IPA
+    needs: [resolve-version]
     runs-on: macos-latest
     timeout-minutes: 30
     # Same rule as macOS: optional for a master prerelease, mandatory for a
@@ -247,26 +283,29 @@ jobs:
         run: flutter build ios --release --no-codesign
 
       - name: Package Universal iOS IPA
+        env:
+          RELEASE_TAG: ${{ needs.resolve-version.outputs.release_tag }}
         run: |
           mkdir -p Payload
           cp -r build/ios/iphoneos/Runner.app Payload/
-          zip -r selfiyar-ios.ipa Payload
+          zip -r "selfiyar-${RELEASE_TAG}-ios.ipa" Payload
           rm -rf Payload
 
       - name: Upload iOS IPA Artifact
         uses: actions/upload-artifact@v4
         with:
           name: selfiyar-ios-ipa
-          path: selfiyar-ios.ipa
+          path: selfiyar-${{ needs.resolve-version.outputs.release_tag }}-ios.ipa
 
   publish-release:
     name: Publish Multi-Platform Release
-    needs: [build-android, build-windows, build-macos, build-linux, build-ios]
+    needs: [resolve-version, build-android, build-windows, build-macos, build-linux, build-ios]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     if: |
       always() &&
       !cancelled() &&
+      needs.resolve-version.result == 'success' &&
       needs.build-android.result == 'success' &&
       needs.build-windows.result == 'success' &&
       needs.build-linux.result == 'success' &&
@@ -516,21 +555,21 @@ jobs:
           # platform: version.json and the release notes advertise all five.
           if [[ "$REF" == refs/tags/* ]]; then
             expected_assets=(
-              selfiyar.apk
-              selfiyar-windows-x64.zip
-              selfiyar-linux-x64.tar.gz
-              selfiyar-macos.zip
-              selfiyar-ios.ipa
+              "selfiyar-${RELEASE_TAG}.apk"
+              "selfiyar-${RELEASE_TAG}-windows-x64.zip"
+              "selfiyar-${RELEASE_TAG}-linux-x64.tar.gz"
+              "selfiyar-${RELEASE_TAG}-macos.zip"
+              "selfiyar-${RELEASE_TAG}-ios.ipa"
               sha256sums.txt
             )
           else
             expected_assets=()
             for candidate in \
-              selfiyar.apk \
-              selfiyar-windows-x64.zip \
-              selfiyar-linux-x64.tar.gz \
-              selfiyar-macos.zip \
-              selfiyar-ios.ipa \
+              "selfiyar-${RELEASE_TAG}.apk" \
+              "selfiyar-${RELEASE_TAG}-windows-x64.zip" \
+              "selfiyar-${RELEASE_TAG}-linux-x64.tar.gz" \
+              "selfiyar-${RELEASE_TAG}-macos.zip" \
+              "selfiyar-${RELEASE_TAG}-ios.ipa" \
               sha256sums.txt; do
               if [ -f "release-assets/$candidate" ]; then
                 expected_assets+=("$candidate")

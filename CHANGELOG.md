@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.0.4] - 2026-12-07
+
+### Fixed
+- **Automatic expired-session recovery across all workflows:** transparently restores persisted session cookies, serializes and coalesces concurrent per-account re-authentication (`reauthenticate`), retries silent auto-CAPTCHA misreads, and propagates `LoginRejectedException` instead of swallowing session expiry in forgot-card receipt requests, Food Basket sale listing/removal, weekly menu pagination, top-up gateway handoff & payment verification, portal transaction sync, and hunt claim/reconciliation.
+- **Consecutive Android OTP autofill prompt:** refreshes SMS User Consent readiness cleanly after payment navigation/completion (`onPostResume` & fresh start without false stale rejection) so second and subsequent back-to-back payments reliably receive the one-tap OTP popup.
+
+### Changed
+- **Versioned release artifact filenames:** release builds now embed the release version tag in all multi-platform package names (`selfiyar-v3.0.4.apk`, `selfiyar-v3.0.4-windows-x64.zip`, `selfiyar-v3.0.4-linux-x64.tar.gz`, `selfiyar-v3.0.4-macos.zip`, `selfiyar-v3.0.4-ios.ipa`).
+
 ## [3.0.3] - 2026-12-06
 
 ### Fixed
