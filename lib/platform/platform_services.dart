@@ -423,22 +423,53 @@ class LocalMenuStoreHolder {
   late final LocalMenuStore store = LocalMenuStore();
 
   static const String key = StoreKeys.menuBookable;
+  static const String byAccountKey = StoreKeys.menuBookableByAccount;
 
   /// Reads the persisted menus into the live store and prunes obsolete entries.
   Future<void> restore() async {
-    final raw = await _store.readString(key);
-    if (raw == null) return;
-    try {
-      store.replaceAll(decodeMenuList(raw));
-      store.prune(_now());
-    } catch (_) {
-      // Discard corrupt cache
+    var restoredScoped = false;
+    final rawByAccount = await _store.readString(byAccountKey);
+    if (rawByAccount != null && rawByAccount.isNotEmpty) {
+      try {
+        final decoded = decodeMenusByAccount(rawByAccount);
+        if (decoded.isNotEmpty) {
+          store.replaceAllByAccount(decoded);
+          restoredScoped = true;
+        }
+      } catch (_) {
+        // Discard corrupt cache
+      }
     }
+
+    if (!restoredScoped) {
+      final raw = await _store.readString(key);
+      if (raw != null && raw.isNotEmpty) {
+        try {
+          store.replaceAll(decodeMenuList(raw));
+        } catch (_) {
+          // Discard corrupt cache
+        }
+      }
+    }
+
+    store.prune(_now());
   }
 
   /// Writes the live store to disk after pruning obsolete entries.
   Future<void> persist() async {
     store.prune(_now());
-    await _store.writeString(key, encodeMenuList(store.all));
+    if (store.hasAccountScopedMenus) {
+      await _store.writeString(
+        byAccountKey,
+        encodeMenusByAccount(store.allByAccount),
+      );
+      await _store.remove(key);
+    } else if (store.isNotEmpty) {
+      await _store.writeString(key, encodeMenuList(store.all));
+      await _store.remove(byAccountKey);
+    } else {
+      await _store.remove(key);
+      await _store.remove(byAccountKey);
+    }
   }
 }

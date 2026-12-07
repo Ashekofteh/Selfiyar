@@ -98,6 +98,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   AccountId? _pendingTargetAccount;
   bool _pendingTargetIsHunt = false;
   int _reservationsWeekOffset = 0;
+  late final Future<void> _menuRestoreFuture;
+  final Set<AccountId> _menuFetchInFlight = {};
+
+  List<MealMenu> _menusForAccount(AccountId? accountId) {
+    if (accountId == null) return widget.services.menuStore.store.all;
+    return widget.services.menuStore.store.forAccount(accountId);
+  }
+
+  MealMenu? _findMenuFor(AccountId accountId, DateTime date, MealSlot slot) =>
+      widget.services.menuStore.store.find(date, slot, accountId: accountId);
 
   @override
   void initState() {
@@ -108,16 +118,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       widget.state.clock = widget.services.clock;
     }
 
-    _tableMenus = widget.services.menuStore.store.all;
-    unawaited(
-      widget.services.menuStore.restore().then((_) {
-        if (mounted && widget.services.menuStore.store.isNotEmpty) {
-          setState(() {
-            _tableMenus = widget.services.menuStore.store.all;
-          });
-        }
-      }),
-    );
+    _menuRestoreFuture = widget.services.menuStore.restore().then((_) {
+      if (mounted && widget.services.menuStore.store.isNotEmpty) {
+        widget.state.menusChanged();
+        setState(() {});
+      }
+    });
+    unawaited(_menuRestoreFuture);
 
     widget.state.setOffline(widget.services.connectivity.isOffline);
     unawaited(widget.services.connectivity.checkConnection());
@@ -406,10 +413,21 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// Performs a non-blocking parallel refresh upon application startup.
   ///
   /// Spins the refresh button smoothly, refreshes all accounts in parallel,
-  /// fetches the weekly reservation menu, and avoids opening disruptive
-  /// blocking CAPTCHA modals.
+  /// hydrates missing per-account weekly menus when multiple accounts are
+  /// registered, and avoids opening disruptive blocking CAPTCHA modals.
   Future<void> _autoRefreshOnStartup() async {
-    await refreshFromPortal(isAutoRefresh: true);
+    await _menuRestoreFuture;
+    if (!mounted) return;
+    final accounts = widget.state.accounts;
+    final needsPerAccountMenuSync =
+        accounts.length > 1 &&
+        accounts.any(
+          (a) => !widget.services.menuStore.store.hasMenusForAccount(a.id),
+        );
+    await refreshFromPortal(
+      isAutoRefresh: true,
+      fetchTableMenu: needsPerAccountMenuSync ? true : null,
+    );
   }
 
   /// The balance shown to the student, when it is fresh enough to stand in
@@ -887,6 +905,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         (session) => widget.services.client.fetchMenu(session, targetDate),
       );
       if (!mounted) return;
+      final currentAccountId =
+          widget.state.activeHuntAccount ??
+          (widget.state.accounts.isEmpty ? null : widget.state.accounts.first.id);
+      if (currentAccountId != accountId) return;
 
       // The menu is read once per **date**, not per (date, slot): the page
       // carries all three meals for the day. So switching the meal slot
@@ -1096,6 +1118,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       ];
 
       final activeSyncCompleter = Completer<AccountSyncResult>();
+      final otherAccountMenus = <AccountId, _BookableMenuResult>{};
 
       // 1. Concurrently sync all accounts in parallel with bounded pool,
       // and simultaneously fetch the weekly bookable menus for active account.
@@ -1110,6 +1133,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             if (account.id == activeAccountId &&
                 !activeSyncCompleter.isCompleted) {
               activeSyncCompleter.complete(result);
+            }
+            if (shouldFetchTable &&
+                account.id != activeAccountId &&
+                result.ok) {
+              otherAccountMenus[account.id] = await _fetchBookableMenus(
+                account.id,
+                isAutoRefresh: isAutoRefresh,
+              );
             }
             return result;
           } catch (e) {
@@ -1143,24 +1174,49 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       final syncResults = results[0] as List<AccountSyncResult>;
       final bookableResult = results[1] as _BookableMenuResult;
 
-      // 2. Update weekly bookable menus if queried.
+      // 2. Update weekly bookable menus per account if queried.
       if (shouldFetchTable) {
-        if (bookableResult.menus != null) {
-          final incoming = bookableResult.menus!.menus;
-          final now = widget.services.clock.isSynced
-              ? widget.services.clock.portalTodayUtc
-              : DateTime.now().toUtc();
-          final diff = widget.services.menuStore.store.diff(incoming, now);
-          widget.services.menuStore.store.upsert(incoming);
+        final menusByAccount = <AccountId, _BookableMenuResult>{
+          activeAccountId: bookableResult,
+          ...otherAccountMenus,
+        };
+        final now = widget.services.clock.isSynced
+            ? widget.services.clock.portalTodayUtc
+            : DateTime.now().toUtc();
+        final activeMenus = bookableResult.menus;
+        final activeDiff = activeMenus != null
+            ? widget.services.menuStore.store.diff(
+                activeMenus.menus,
+                now,
+                accountId: activeAccountId,
+              )
+            : null;
+        final activePartial = activeMenus?.partial ?? true;
+
+        var anyUpserted = false;
+        for (final entry in menusByAccount.entries) {
+          final read = entry.value.menus;
+          if (read != null) {
+            widget.services.menuStore.store.upsert(
+              read.menus,
+              accountId: entry.key,
+            );
+            anyUpserted = true;
+          }
+        }
+
+        if (anyUpserted) {
           await widget.services.menuStore.persist();
           widget.state.menusChanged();
-          setState(() {
-            _tableMenus = widget.services.menuStore.store.all;
-          });
-          if (!bookableResult.menus!.partial) {
-            _handleMenuDiff(diff);
+          if (mounted) {
+            setState(() {});
           }
-        } else if (!isAutoRefresh &&
+        }
+
+        if (activeDiff != null && !activePartial) {
+          _handleMenuDiff(activeDiff);
+        } else if (activeMenus == null &&
+            !isAutoRefresh &&
             bookableResult.error != null &&
             _index == 1) {
           _showBookingProblem(
@@ -1523,13 +1579,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       final now = widget.services.clock.isSynced
           ? widget.services.clock.portalTodayUtc
           : DateTime.now().toUtc();
-      final diff = widget.services.menuStore.store.diff(read.menus, now);
-      widget.services.menuStore.store.upsert(read.menus);
+      final diff = widget.services.menuStore.store.diff(
+        read.menus,
+        now,
+        accountId: accountId,
+      );
+      widget.services.menuStore.store.upsert(read.menus, accountId: accountId);
       await widget.services.menuStore.persist();
       widget.state.menusChanged();
-      setState(() {
-        _tableMenus = widget.services.menuStore.store.all;
-      });
+      setState(() {});
       if (!read.partial) {
         _handleMenuDiff(diff);
       }
@@ -1552,8 +1610,42 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     }
   }
 
-  /// The menu the reservations table is drawn from.
-  List<MealMenu> _tableMenus = const [];
+  void _onReservationsAccountChanged(AccountId accountId) {
+    widget.state.selectReservationsAccount(accountId);
+    if (mounted) {
+      setState(() {});
+    }
+    if (!widget.services.menuStore.store.hasMenusForAccount(accountId) &&
+        !widget.services.connectivity.isOffline &&
+        !_isRefreshing) {
+      unawaited(_fetchMenusOnlyForAccount(accountId));
+    }
+  }
+
+  Future<void> _fetchMenusOnlyForAccount(AccountId accountId) async {
+    if (!_menuFetchInFlight.add(accountId)) return;
+    try {
+      final read = await widget.services.sessions.withSession(
+        accountId,
+        (session) => widget.services.client.fetchBookableMenus(session),
+      );
+      if (read.menus.isNotEmpty) {
+        widget.services.menuStore.store.upsert(
+          read.menus,
+          accountId: accountId,
+        );
+        await widget.services.menuStore.persist();
+        widget.state.menusChanged();
+        if (mounted) {
+          setState(() {});
+        }
+      }
+    } catch (_) {
+      // Quiet background hydration on account switch; never disrupt browsing.
+    } finally {
+      _menuFetchInFlight.remove(accountId);
+    }
+  }
 
   /// The (date, slot) an action is in flight for.
   String? _busyKey;
@@ -1563,33 +1655,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   /// Opens the booking sheet for a (date, slot) the student tapped.
   Future<void> _bookMeal(DateTime date, MealSlot slot) async {
-    MealMenu? menu;
-    for (final candidate in _tableMenus) {
-      if (candidate.date.year == date.year &&
-          candidate.date.month == date.month &&
-          candidate.date.day == date.day &&
-          candidate.slot == slot) {
-        menu = candidate;
-        break;
-      }
-    }
     final accountId =
         widget.state.selectedReservationsAccountId ??
         (widget.state.accounts.isEmpty ? null : widget.state.accounts.first.id);
+    if (accountId == null) return;
+
+    var menu = _findMenuFor(accountId, date, slot);
     if (menu == null && mounted) {
       await _refreshTable(quiet: true, targetAccount: accountId);
-      for (final candidate in _tableMenus) {
-        if (candidate.date.year == date.year &&
-            candidate.date.month == date.month &&
-            candidate.date.day == date.day &&
-            candidate.slot == slot) {
-          menu = candidate;
-          break;
-        }
-      }
+      menu = _findMenuFor(accountId, date, slot);
     }
     if (menu == null) return;
-    if (accountId == null) return;
 
     final currentBalance = widget.state.balanceFor(accountId);
     final account = widget.state.accountFor(accountId);
@@ -1741,16 +1817,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         (widget.state.accounts.isEmpty ? null : widget.state.accounts.first.id);
     if (accountId == null) return;
 
-    MealMenu? menu;
-    for (final candidate in _tableMenus) {
-      if (candidate.date.year == row.date.year &&
-          candidate.date.month == row.date.month &&
-          candidate.date.day == row.date.day &&
-          candidate.slot == row.slot) {
-        menu = candidate;
-        break;
-      }
-    }
+    final menu = _findMenuFor(accountId, row.date, row.slot);
 
     final currentBalance = widget.state.balanceFor(accountId);
     final account = widget.state.accountFor(accountId);
@@ -2279,19 +2346,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         );
         int existingPrice = existingMeal?.priceRial ?? 0;
         if (existingPrice == 0) {
-          for (final menu in _tableMenus) {
-            if (menu.date.year == offering.date.year &&
-                menu.date.month == offering.date.month &&
-                menu.date.day == offering.date.day &&
-                menu.slot == offering.slot) {
-              for (final dish in menu.dishes) {
-                if (dish.id == existingMeal?.optionId ||
-                    dish.name == existingMeal?.dishName) {
-                  existingPrice = dish.priceRial;
-                  break;
-                }
+          final menu = _findMenuFor(account.id, offering.date, offering.slot);
+          if (menu != null) {
+            for (final dish in menu.dishes) {
+              if (dish.id == existingMeal?.optionId ||
+                  dish.name == existingMeal?.dishName) {
+                existingPrice = dish.priceRial;
+                break;
               }
-              break;
             }
           }
         }
@@ -2430,16 +2492,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final held = widget.state.mealStore.find(accountId, date, slot);
     int? refundPrice = held?.priceRial;
     if (refundPrice == null) {
-      for (final menu in _tableMenus) {
-        if (menu.date.year == date.year &&
-            menu.date.month == date.month &&
-            menu.date.day == date.day &&
-            menu.slot == slot) {
-          if (menu.dishes.isNotEmpty) {
-            refundPrice = menu.dishes.first.priceRial;
-          }
-          break;
-        }
+      final menu = _findMenuFor(accountId, date, slot);
+      if (menu != null && menu.dishes.isNotEmpty) {
+        refundPrice = menu.dishes.first.priceRial;
       }
     }
 
@@ -2746,22 +2801,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   Future<bool> _batchBook(AccountId accountId, List<MealRow> rows) async {
     final offerings = <MealOffering>[];
     for (final row in rows) {
-      MealMenu? matchingMenu;
-      for (final m in _tableMenus) {
-        if (m.date.year == row.date.year &&
-            m.date.month == row.date.month &&
-            m.date.day == row.date.day &&
-            m.slot == row.slot) {
-          matchingMenu = m;
-          break;
-        }
-      }
+      final matchingMenu = _findMenuFor(accountId, row.date, row.slot);
       if (matchingMenu != null) {
         final hallId = matchingMenu.optionsByHall.keys.firstOrNull;
         final hall = hallId != null
             ? matchingMenu.halls.firstWhere(
                 (h) => h.id == hallId,
-                orElse: () => matchingMenu!.halls.first,
+                orElse: () => matchingMenu.halls.first,
               )
             : matchingMenu.halls.firstOrNull;
         final dishes = hall != null
@@ -2959,7 +3005,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       ),
       ReservationsScreen(
         state: widget.state,
-        menus: _tableMenus,
+        menusForAccount: _menusForAccount,
         clock: widget.services.clock,
         busy: _busyKey != null,
         busyKey: _busyKey,
@@ -2992,8 +3038,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           pendingRows: pendingRows,
         ),
         onRefresh: refreshFromPortal,
-        onAccountChanged: (accountId) =>
-            widget.state.selectReservationsAccount(accountId),
+        onAccountChanged: _onReservationsAccountChanged,
         initialWeekOffset: _reservationsWeekOffset,
         onWeekOffsetChanged: (offset) => _reservationsWeekOffset = offset,
       ),
@@ -3519,22 +3564,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     } else if (pendingRows != null && pendingRows.isNotEmpty) {
       final offerings = <MealOffering>[];
       for (final row in pendingRows) {
-        MealMenu? matchingMenu;
-        for (final m in _tableMenus) {
-          if (m.date.year == row.date.year &&
-              m.date.month == row.date.month &&
-              m.date.day == row.date.day &&
-              m.slot == row.slot) {
-            matchingMenu = m;
-            break;
-          }
-        }
+        final matchingMenu = _findMenuFor(accountId, row.date, row.slot);
         if (matchingMenu != null) {
           final hallId = matchingMenu.optionsByHall.keys.firstOrNull;
           final hall = hallId != null
               ? matchingMenu.halls.firstWhere(
                   (h) => h.id == hallId,
-                  orElse: () => matchingMenu!.halls.first,
+                  orElse: () => matchingMenu.halls.first,
                 )
               : matchingMenu.halls.firstOrNull;
           final dishes = hall != null

@@ -204,7 +204,61 @@ void main() {
         300000,
         reason: 'the cheapest is the number a student looks at first',
       );
+      expect(rows.single.maxPriceRial, 700000);
+      expect(rows.single.hasPriceRange, isTrue);
       expect(rows.single.optionCount, 2);
+    });
+
+    test('hasPriceRange is false when multiple dishes share the same price', () {
+      final rows = buildMealRows(
+        menus: [
+          menu(
+            DateTime.utc(2026, 10, 22),
+            MealSlot.lunch,
+            dishes: const [
+              MenuOption(id: '1', name: 'غذا ۱', priceRial: 350000),
+              MenuOption(id: '2', name: 'غذا ۲', priceRial: 350000),
+            ],
+          ),
+        ],
+        held: const [],
+        clock: clock,
+      );
+
+      expect(rows.single.priceRial, 350000);
+      expect(rows.single.maxPriceRial, 350000);
+      expect(rows.single.hasPriceRange, isFalse);
+    });
+
+    test('held meals never expose a price range', () {
+      final rows = buildMealRows(
+        menus: [
+          menu(
+            DateTime.utc(2026, 10, 22),
+            MealSlot.lunch,
+            dishes: const [
+              MenuOption(id: '1', name: 'گران', priceRial: 500000),
+              MenuOption(id: '2', name: 'ارزان', priceRial: 350000),
+            ],
+          ),
+        ],
+        held: [
+          StoredMeal(
+            accountId: 'a1',
+            date: DateTime.utc(2026, 10, 22),
+            slot: MealSlot.lunch,
+            source: MealSource.weeklyReservation,
+            capturedAt: DateTime.utc(2026, 10, 20),
+            dishName: 'ارزان',
+            priceRial: 350000,
+          ),
+        ],
+        clock: clock,
+      );
+
+      expect(rows.single.priceRial, 350000);
+      expect(rows.single.maxPriceRial, isNull);
+      expect(rows.single.hasPriceRange, isFalse);
     });
 
     test('without a synced clock no meal is called locked', () {

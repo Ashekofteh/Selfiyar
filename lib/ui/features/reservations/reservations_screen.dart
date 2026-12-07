@@ -52,6 +52,7 @@ class ReservationsScreen extends StatefulWidget {
     this.initialWeekOffset,
     this.onWeekOffsetChanged,
     this.menus = const [],
+    this.menusForAccount,
     this.clock,
     this.busy = false,
     this.busyKey,
@@ -112,6 +113,10 @@ class ReservationsScreen extends StatefulWidget {
   /// The portal's menu for the days that can still be booked.
   final List<MealMenu> menus;
 
+  /// Optional per-account menu resolver. When provided, overrides [menus]
+  /// so accounts with distinct portal tariffs never share cached prices.
+  final List<MealMenu> Function(AccountId accountId)? menusForAccount;
+
   /// The server's clock, for the cutoff.
   final ServerClock? clock;
 
@@ -149,17 +154,24 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
     _checkInitialState();
   }
 
+  List<MealMenu> _menusFor(AccountId accountId) =>
+      widget.menusForAccount != null
+      ? widget.menusForAccount!(accountId)
+      : widget.menus;
+
   void _checkInitialState() {
-    if (_weekOffset == 0 && widget.menus.isNotEmpty) {
-      final currentSat = _currentSaturday();
+    if (_weekOffset == 0) {
       final accountId =
           widget.state.selectedReservationsAccountId ??
           (widget.state.accounts.isNotEmpty
               ? widget.state.accounts.first.id
               : null);
       if (accountId != null) {
+        final accountMenus = _menusFor(accountId);
+        if (accountMenus.isEmpty) return;
+        final currentSat = _currentSaturday();
         final allRows = buildMealRows(
-          menus: widget.menus,
+          menus: accountMenus,
           held: widget.state.mealsFor(accountId),
           clock: widget.clock,
           isListedInBasket: (date, slot) =>
@@ -275,8 +287,9 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
 
         final accountId =
             widget.state.selectedReservationsAccountId ?? accounts.first.id;
+        final accountMenus = _menusFor(accountId);
         final allRows = buildMealRows(
-          menus: widget.menus,
+          menus: accountMenus,
           held: widget.state.mealsFor(accountId),
           clock: widget.clock,
           isListedInBasket: (date, slot) =>
@@ -452,7 +465,7 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
                   selectedKeys: _selectedRowsFor(accountId).keys.toSet(),
                   onToggleSelect: (row) => _toggleSelect(accountId, row),
                   emptyAction:
-                      (widget.menus.isEmpty && widget.onRefresh != null)
+                      (accountMenus.isEmpty && widget.onRefresh != null)
                       ? Padding(
                           padding: const EdgeInsets.only(top: 12),
                           child: FilledButton.icon(
@@ -493,7 +506,7 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
                     unawaited(
                       BatchBookingSheet.show(
                         context,
-                        menus: widget.menus,
+                        menus: accountMenus,
                         selectedRows: rowsToBook,
                         accountName: account.resolvedName,
                         currentBalanceRial: widget.state.balanceFor(accountId),

@@ -359,7 +359,30 @@ class _MealRowTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            if (row.priceRial != null)
+            if (row.hasPriceRange)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'از ${formatTomanPersian(row.priceRial!)}',
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                    textDirection: TextDirection.rtl,
+                  ),
+                  Text(
+                    'تا ${formatTomanPersian(row.maxPriceRial!)}',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                    textDirection: TextDirection.rtl,
+                  ),
+                ],
+              )
+            else if (row.priceRial != null)
               MoneyText(row.priceRial!, style: theme.textTheme.titleSmall),
             const SizedBox(width: 4),
             _Action(

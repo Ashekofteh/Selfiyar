@@ -610,6 +610,7 @@ class ReservationsState extends ChangeNotifier {
     onBasketSalesChanged?.call();
     _forgotReceipts.removeWhere((key, _) => key.startsWith('$accountId|'));
     await _persistForgotReceipts();
+    menuStore.removeAccount(accountId);
     _cachedSpendSummary = null;
     await _persistTransactions();
     notifyListeners();

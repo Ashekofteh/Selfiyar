@@ -306,6 +306,7 @@ class _AccountsScreenState extends State<AccountsScreen> {
     if (confirmed != true) return;
 
     await widget.state.removeAccount(account.id);
+    await widget.services?.menuStore.persist();
   }
 }
 

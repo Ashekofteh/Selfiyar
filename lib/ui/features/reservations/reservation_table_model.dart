@@ -91,6 +91,7 @@ class MealRow {
     this.dishName,
     this.hallName,
     this.priceRial,
+    this.maxPriceRial,
     this.optionCount = 0,
     this.availableDishes = const [],
     this.receiptCode,
@@ -115,6 +116,14 @@ class MealRow {
   /// For a held meal, what was paid. For a bookable one, the **cheapest**
   /// option's price — the number a student looks at first.
   final int? priceRial;
+
+  /// The highest option price in Rial when a non-held meal offers multiple
+  /// dishes; used to display a price range alongside [priceRial].
+  final int? maxPriceRial;
+
+  /// Whether this row offers multiple dishes at different prices.
+  bool get hasPriceRange =>
+      priceRial != null && maxPriceRial != null && maxPriceRial! > priceRial!;
 
   /// How many dishes the portal offers for a bookable meal.
   final int optionCount;
@@ -281,6 +290,7 @@ List<MealRow> buildMealRows({
                       .isReservableFor(dates[key]!, slots[key]!)));
 
     final cheapest = _cheapest(menu);
+    final priciest = _priciest(menu);
     final dishDisplay = menu.dishes.length == 1
         ? menu.dishes.first.name
         : (menu.dishes.isNotEmpty
@@ -294,6 +304,7 @@ List<MealRow> buildMealRows({
         status: locked ? MealRowStatus.locked : MealRowStatus.bookable,
         dishName: dishDisplay,
         priceRial: cheapest?.priceRial,
+        maxPriceRial: priciest?.priceRial,
         optionCount: menu.dishes.length,
         availableDishes: menu.dishes.map((d) => d.name).toList(),
         isDistributionPassed: distPassed,
@@ -314,6 +325,12 @@ List<MealRow> buildMealRows({
 MenuOption? _cheapest(MealMenu menu) {
   if (menu.dishes.isEmpty) return null;
   return menu.dishes.reduce((a, b) => a.priceRial <= b.priceRial ? a : b);
+}
+
+/// The most expensive dish on the menu, used to show a price range when options differ.
+MenuOption? _priciest(MealMenu menu) {
+  if (menu.dishes.isEmpty) return null;
+  return menu.dishes.reduce((a, b) => a.priceRial >= b.priceRial ? a : b);
 }
 
 /// The key of a (date, slot) pair.

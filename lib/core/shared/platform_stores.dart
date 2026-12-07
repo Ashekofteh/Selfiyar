@@ -103,6 +103,7 @@ abstract final class StoreKeys {
   static const basketSaleDetails = 'basket.saleDetails';
   static const forgotReceipts = 'receipts.forgot';
   static const menuBookable = 'menus.bookable';
+  static const menuBookableByAccount = 'menus.bookable.by_account';
   static const transactions = 'finance.transactions';
 
   /// The key holding one account's record.
@@ -450,38 +451,97 @@ List<StoredMeal> decodeMealList(String raw) {
   return out;
 }
 
-/// Serialises the locally cached bookable meal menus.
-String encodeMenuList(List<MealMenu> menus) => jsonEncode(
-  menus
-      .map(
-        (m) => {
-          'date': m.date.toIso8601String(),
-          'slot': m.slot.name,
-          'reservable': m.reservable,
-          'halls': m.halls.map((h) => {'id': h.id, 'name': h.name}).toList(),
-          'dishes': m.dishes
-              .map(
-                (d) => {'id': d.id, 'name': d.name, 'priceRial': d.priceRial},
-              )
-              .toList(),
-          'optionsByHall': m.optionsByHall.map(
-            (hallId, options) => MapEntry(
-              hallId,
-              options
-                  .map(
-                    (o) => {
-                      'id': o.id,
-                      'name': o.name,
-                      'priceRial': o.priceRial,
-                    },
-                  )
-                  .toList(),
-            ),
-          ),
-        },
-      )
+Map<String, dynamic> _menuToMap(MealMenu m) => {
+  'date': m.date.toIso8601String(),
+  'slot': m.slot.name,
+  'reservable': m.reservable,
+  'halls': m.halls.map((h) => {'id': h.id, 'name': h.name}).toList(),
+  'dishes': m.dishes
+      .map((d) => {'id': d.id, 'name': d.name, 'priceRial': d.priceRial})
       .toList(),
-);
+  'optionsByHall': m.optionsByHall.map(
+    (hallId, options) => MapEntry(
+      hallId,
+      options
+          .map((o) => {'id': o.id, 'name': o.name, 'priceRial': o.priceRial})
+          .toList(),
+    ),
+  ),
+};
+
+MealMenu? _menuFromMap(Map<String, dynamic> entry) {
+  try {
+    final rawDate = DateTime.parse(entry['date'] as String);
+    final date = DateTime.utc(rawDate.year, rawDate.month, rawDate.day);
+    final slot = MealSlot.values.firstWhere(
+      (s) => s.name == entry['slot'],
+      orElse: () => MealSlot.lunch,
+    );
+    final reservable = entry['reservable'] as bool? ?? false;
+    final hallsRaw = entry['halls'] as List<dynamic>? ?? const [];
+    final halls = <Hall>[];
+    for (final h in hallsRaw) {
+      if (h is Map<String, dynamic>) {
+        halls.add(
+          Hall(id: h['id'] as String, name: h['name'] as String? ?? ''),
+        );
+      }
+    }
+    final dishesRaw = entry['dishes'] as List<dynamic>? ?? const [];
+    final dishes = <MenuOption>[];
+    for (final d in dishesRaw) {
+      if (d is Map<String, dynamic>) {
+        dishes.add(
+          MenuOption(
+            id: d['id'] as String,
+            name: d['name'] as String? ?? '',
+            priceRial: d['priceRial'] as int? ?? 0,
+          ),
+        );
+      }
+    }
+
+    final rawOptionsByHall = entry['optionsByHall'];
+    final optionsByHall = <String, List<MenuOption>>{};
+    if (rawOptionsByHall is Map) {
+      for (final e in rawOptionsByHall.entries) {
+        final hallId = e.key.toString();
+        final optionsList = e.value;
+        if (optionsList is List) {
+          final opts = <MenuOption>[];
+          for (final o in optionsList) {
+            if (o is Map<String, dynamic>) {
+              opts.add(
+                MenuOption(
+                  id: o['id'] as String? ?? '',
+                  name: o['name'] as String? ?? '',
+                  priceRial: o['priceRial'] as int? ?? 0,
+                ),
+              );
+            }
+          }
+          optionsByHall[hallId] = opts;
+        }
+      }
+    }
+
+    return MealMenu(
+      date: date,
+      slot: slot,
+      reservable: reservable,
+      halls: halls,
+      dishes: dishes,
+      optionsByHall: optionsByHall,
+    );
+  } catch (_) {
+    // One unreadable entry must not lose the rest.
+    return null;
+  }
+}
+
+/// Serialises the locally cached bookable meal menus.
+String encodeMenuList(List<MealMenu> menus) =>
+    jsonEncode(menus.map(_menuToMap).toList());
 
 /// Reads the locally cached menus back, skipping anything unreadable.
 List<MealMenu> decodeMenuList(String raw) {
@@ -492,78 +552,47 @@ List<MealMenu> decodeMenuList(String raw) {
     final out = <MealMenu>[];
     for (final entry in decoded) {
       if (entry is! Map<String, dynamic>) continue;
-      try {
-        final rawDate = DateTime.parse(entry['date'] as String);
-        final date = DateTime.utc(rawDate.year, rawDate.month, rawDate.day);
-        final slot = MealSlot.values.firstWhere(
-          (s) => s.name == entry['slot'],
-          orElse: () => MealSlot.lunch,
-        );
-        final reservable = entry['reservable'] as bool? ?? false;
-        final hallsRaw = entry['halls'] as List<dynamic>? ?? const [];
-        final halls = <Hall>[];
-        for (final h in hallsRaw) {
-          if (h is Map<String, dynamic>) {
-            halls.add(
-              Hall(id: h['id'] as String, name: h['name'] as String? ?? ''),
-            );
-          }
-        }
-        final dishesRaw = entry['dishes'] as List<dynamic>? ?? const [];
-        final dishes = <MenuOption>[];
-        for (final d in dishesRaw) {
-          if (d is Map<String, dynamic>) {
-            dishes.add(
-              MenuOption(
-                id: d['id'] as String,
-                name: d['name'] as String? ?? '',
-                priceRial: d['priceRial'] as int? ?? 0,
-              ),
-            );
-          }
-        }
-
-        final rawOptionsByHall = entry['optionsByHall'];
-        final optionsByHall = <String, List<MenuOption>>{};
-        if (rawOptionsByHall is Map) {
-          for (final e in rawOptionsByHall.entries) {
-            final hallId = e.key.toString();
-            final optionsList = e.value;
-            if (optionsList is List) {
-              final opts = <MenuOption>[];
-              for (final o in optionsList) {
-                if (o is Map<String, dynamic>) {
-                  opts.add(
-                    MenuOption(
-                      id: o['id'] as String? ?? '',
-                      name: o['name'] as String? ?? '',
-                      priceRial: o['priceRial'] as int? ?? 0,
-                    ),
-                  );
-                }
-              }
-              optionsByHall[hallId] = opts;
-            }
-          }
-        }
-
-        out.add(
-          MealMenu(
-            date: date,
-            slot: slot,
-            reservable: reservable,
-            halls: halls,
-            dishes: dishes,
-            optionsByHall: optionsByHall,
-          ),
-        );
-      } catch (_) {
-        // One unreadable entry must not lose the rest.
-      }
+      final menu = _menuFromMap(entry);
+      if (menu != null) out.add(menu);
     }
     return out;
   } catch (_) {
     return const [];
+  }
+}
+
+/// Serialises locally cached bookable meal menus keyed by [AccountId].
+String encodeMenusByAccount(Map<AccountId, List<MealMenu>> byAccount) =>
+    jsonEncode({
+      for (final entry in byAccount.entries)
+        if (entry.key.isNotEmpty)
+          entry.key: entry.value.map(_menuToMap).toList(),
+    });
+
+/// Reads per-account cached menus back, skipping unreadable entries.
+Map<AccountId, List<MealMenu>> decodeMenusByAccount(String raw) {
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) return const {};
+
+    final out = <AccountId, List<MealMenu>>{};
+    for (final entry in decoded.entries) {
+      final accountId = entry.key.toString();
+      final value = entry.value;
+      if (accountId.isEmpty || value is! List) continue;
+      final menus = <MealMenu>[];
+      for (final item in value) {
+        if (item is! Map<String, dynamic>) continue;
+        final menu = _menuFromMap(item);
+        if (menu != null) menus.add(menu);
+      }
+      if (menus.isNotEmpty) {
+        out[accountId] = menus;
+      }
+    }
+    return out;
+  } catch (_) {
+    return const {};
   }
 }
 

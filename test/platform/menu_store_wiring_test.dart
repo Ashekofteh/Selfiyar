@@ -186,6 +186,89 @@ void main() {
       expect(services.menuStore, isNotNull);
       expect(services.connectivity, isNotNull);
     });
+
+    test(
+      'persist writes account-scoped menus, removes legacy key, and restores per account',
+      () async {
+        final plainStore = _MemoryPlainStore();
+        // Seed legacy shared key from older app versions
+        await plainStore.writeString(
+          LocalMenuStoreHolder.key,
+          encodeMenuList([makeMenu(recent, MealSlot.breakfast)]),
+        );
+
+        final holder1 = LocalMenuStoreHolder(plainStore);
+        holder1.store.upsert([
+          MealMenu(
+            date: recent,
+            slot: MealSlot.lunch,
+            reservable: true,
+            halls: const [Hall(id: '1', name: 'مرکزی برادران')],
+            dishes: const [
+              MenuOption(id: '1', name: 'چلو مرغ', priceRial: 500000),
+            ],
+          ),
+        ], accountId: 'acc-1');
+        holder1.store.upsert([
+          MealMenu(
+            date: recent,
+            slot: MealSlot.lunch,
+            reservable: true,
+            halls: const [Hall(id: '1', name: 'مرکزی برادران')],
+            dishes: const [
+              MenuOption(id: '1', name: 'چلو مرغ', priceRial: 350000),
+            ],
+          ),
+        ], accountId: 'acc-2');
+
+        await holder1.persist();
+
+        expect(await plainStore.readString(LocalMenuStoreHolder.key), isNull);
+        expect(
+          await plainStore.readString(LocalMenuStoreHolder.byAccountKey),
+          isNotNull,
+        );
+
+        final holder2 = LocalMenuStoreHolder(plainStore);
+        await holder2.restore();
+
+        expect(
+          holder2.store.find(recent, MealSlot.lunch, accountId: 'acc-1')!
+              .dishes
+              .single
+              .priceRial,
+          500000,
+        );
+        expect(
+          holder2.store.find(recent, MealSlot.lunch, accountId: 'acc-2')!
+              .dishes
+              .single
+              .priceRial,
+          350000,
+        );
+      },
+    );
+
+    test(
+      'restore migrates legacy unscoped menus when no account-scoped cache exists yet',
+      () async {
+        final plainStore = _MemoryPlainStore();
+        await plainStore.writeString(
+          LocalMenuStoreHolder.key,
+          encodeMenuList([makeMenu(recent, MealSlot.lunch)]),
+        );
+
+        final holder = LocalMenuStoreHolder(plainStore);
+        await holder.restore();
+
+        expect(holder.store.hasAccountScopedMenus, isFalse);
+        expect(holder.store.forAccount('acc-1'), hasLength(1));
+        expect(
+          holder.store.forAccount('acc-1', fallbackToLegacy: false),
+          isEmpty,
+        );
+      },
+    );
   });
 }
 

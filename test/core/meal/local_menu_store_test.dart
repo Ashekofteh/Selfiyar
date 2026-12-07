@@ -300,4 +300,158 @@ void main() {
       expect(store.hasChanges([]), isFalse);
     });
   });
+
+  group('LocalMenuStore per-account isolation', () {
+    test(
+      'menus for different accounts on same date and slot do not overwrite each other',
+      () {
+        final store = LocalMenuStore();
+
+        final acc1Menu = createMenu(
+          recent,
+          MealSlot.lunch,
+          halls: const [Hall(id: '1', name: 'مرکزی برادران')],
+          dishes: const [
+            MenuOption(id: '64574', name: 'چلو مرغ زرندی', priceRial: 500000),
+            MenuOption(id: '64576', name: 'شوید پلو', priceRial: 350000),
+          ],
+        );
+
+        final acc2Menu = createMenu(
+          recent,
+          MealSlot.lunch,
+          halls: const [Hall(id: '1', name: 'مرکزی برادران')],
+          dishes: const [
+            MenuOption(id: '64574', name: 'چلو مرغ زرندی', priceRial: 350000),
+            MenuOption(id: '64576', name: 'شوید پلو', priceRial: 350000),
+          ],
+        );
+
+        store.upsert([acc1Menu], accountId: 'acc-1');
+        store.upsert([acc2Menu], accountId: 'acc-2');
+
+        expect(store.hasAccountScopedMenus, isTrue);
+        expect(store.hasMenusForAccount('acc-1'), isTrue);
+        expect(store.hasMenusForAccount('acc-2'), isTrue);
+        expect(store.hasMenusForAccount('acc-3'), isFalse);
+
+        final found1 = store.find(recent, MealSlot.lunch, accountId: 'acc-1')!;
+        final found2 = store.find(recent, MealSlot.lunch, accountId: 'acc-2')!;
+        expect(found1.dishes.first.priceRial, 500000);
+        expect(found2.dishes.first.priceRial, 350000);
+
+        expect(store.forAccount('acc-1'), hasLength(1));
+        expect(store.forAccount('acc-2'), hasLength(1));
+      },
+    );
+
+    test('upsert drops stale optionsByHall when dish prices change', () {
+      final store = LocalMenuStore();
+      const hall1 = Hall(id: '1', name: 'مرکزی برادران');
+      const hall2 = Hall(id: '2', name: 'فنی برادران');
+
+      const oldHall1Dishes = [
+        MenuOption(id: '101', name: 'چلو مرغ زرندی', priceRial: 500000),
+      ];
+      const oldHall2Dishes = [
+        MenuOption(id: '201', name: 'چلو مرغ زرندی', priceRial: 500000),
+      ];
+      const repricedHall1Dishes = [
+        MenuOption(id: '101', name: 'چلو مرغ زرندی', priceRial: 350000),
+      ];
+
+      store.upsert([
+        MealMenu(
+          date: recent,
+          slot: MealSlot.lunch,
+          halls: const [hall1, hall2],
+          dishes: oldHall2Dishes,
+          optionsByHall: const {'2': oldHall2Dishes},
+          reservable: true,
+        ),
+      ], accountId: 'acc-1');
+
+      // Same prices across halls: hall 1 merges alongside hall 2.
+      store.upsert([
+        MealMenu(
+          date: recent,
+          slot: MealSlot.lunch,
+          halls: const [hall1, hall2],
+          dishes: oldHall1Dishes,
+          optionsByHall: const {'1': oldHall1Dishes},
+          reservable: true,
+        ),
+      ], accountId: 'acc-1');
+      expect(
+        store.find(recent, MealSlot.lunch, accountId: 'acc-1')!.optionsByHall.keys,
+        containsAll(['1', '2']),
+      );
+
+      // Tariff / price changed: stale hall 2 options with old 500000 price must be dropped.
+      store.upsert([
+        MealMenu(
+          date: recent,
+          slot: MealSlot.lunch,
+          halls: const [hall1, hall2],
+          dishes: repricedHall1Dishes,
+          optionsByHall: const {'1': repricedHall1Dishes},
+          reservable: true,
+        ),
+      ], accountId: 'acc-1');
+
+      final updated = store.find(recent, MealSlot.lunch, accountId: 'acc-1')!;
+      expect(updated.dishes.single.priceRial, 350000);
+      expect(updated.optionsByHall.keys, ['1']);
+      expect(updated.dishesForHall('2'), isEmpty);
+    });
+
+    test('removeAccount and prune isolate each account bucket', () {
+      final store = LocalMenuStore(retentionDays: 28);
+      store.upsert([createMenu(obsolete, MealSlot.lunch)], accountId: 'acc-1');
+      store.upsert([createMenu(recent, MealSlot.lunch)], accountId: 'acc-1');
+      store.upsert([createMenu(recent, MealSlot.dinner)], accountId: 'acc-2');
+
+      final removed = store.prune(now);
+      expect(removed, 1);
+      expect(store.countForAccount('acc-1'), 1);
+      expect(store.countForAccount('acc-2'), 1);
+
+      expect(store.removeAccount('acc-1'), isTrue);
+      expect(store.removeAccount('acc-1'), isFalse);
+      expect(store.hasMenusForAccount('acc-1'), isFalse);
+      expect(store.hasMenusForAccount('acc-2'), isTrue);
+    });
+
+    test('encodeMenusByAccount and decodeMenusByAccount round-trip cleanly', () {
+      final byAccount = <AccountId, List<MealMenu>>{
+        'acc-1': [
+          createMenu(
+            recent,
+            MealSlot.lunch,
+            dishes: const [
+              MenuOption(id: '1', name: 'چلو مرغ', priceRial: 500000),
+            ],
+          ),
+        ],
+        'acc-2': [
+          createMenu(
+            recent,
+            MealSlot.lunch,
+            dishes: const [
+              MenuOption(id: '1', name: 'چلو مرغ', priceRial: 350000),
+            ],
+          ),
+        ],
+      };
+
+      final encoded = encodeMenusByAccount(byAccount);
+      final decoded = decodeMenusByAccount(encoded);
+
+      expect(decoded.keys, containsAll(['acc-1', 'acc-2']));
+      expect(decoded['acc-1']!.single.dishes.single.priceRial, 500000);
+      expect(decoded['acc-2']!.single.dishes.single.priceRial, 350000);
+      expect(decodeMenusByAccount('invalid-json'), isEmpty);
+      expect(decodeMenusByAccount('[]'), isEmpty);
+    });
+  });
 }
