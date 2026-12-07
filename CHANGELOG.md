@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.0.5] - 2026-12-07
+
+### Fixed
+- **Per-account bookable menu isolation:** stores, persists (`menus.bookable.by_account`), refreshes, and resolves bookable meal menus strictly per `AccountId` so multi-account users with differing university dining tariffs (e.g. subsidized vs. senior/non-dormitory rates) or halls never overwrite or display each other's prices across the reservations table, booking sheet, batch booking, edit/cancel flows, or hunt market load.
+- **Stale per-hall price cache invalidation:** drops outdated `optionsByHall` cache entries whenever dish names or prices change on the portal, and cleans up persisted menu entries when an account is removed.
+
+### Changed
+- **Price range display in reservations table:** meals with multiple options at differing prices now display a clear two-line range (`از ... تومان` / `تا ... تومان`) instead of showing only the lowest price.
+
 ## [3.0.4] - 2026-12-07
 
 ### Fixed

@@ -15,11 +15,11 @@
 
 <br/>
 
-[📱 دانلود اندروید](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4.apk) &bull;
-[🍏 دانلود آی‌او‌اس (iOS)](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4-ios.ipa) &bull;
-[🪟 دانلود ویندوز](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4-windows-x64.zip) &bull;
-[🍎 دانلود مک‌اواس](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4-macos.zip) &bull;
-[🐧 دانلود لینوکس](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4-linux-x64.tar.gz) &bull;
+[📱 دانلود اندروید](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5.apk) &bull;
+[🍏 دانلود آی‌او‌اس (iOS)](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-ios.ipa) &bull;
+[🪟 دانلود ویندوز](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-windows-x64.zip) &bull;
+[🍎 دانلود مک‌اواس](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-macos.zip) &bull;
+[🐧 دانلود لینوکس](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-linux-x64.tar.gz) &bull;
 [✨ قابلیت‌های کلیدی](#features) &bull;
 [📸 تصاویر](#screenshots) &bull;
 [🏗️ معماری](#architecture) &bull;
@@ -41,14 +41,14 @@
 
 | پلتفرم | فایل دانلودی | توضیحات و پیش‌نیاز | وضعیت |
 | :--- | :--- | :--- | :---: |
-| 📱 **اندروید (Android)** | [**`selfiyar-v3.0.4.apk`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4.apk) | اندروید ۸.۰ به بالا (امضای رسمی با کلید دائمی) | [![Release](https://img.shields.io/badge/APK-Ready-success?style=flat-square)](#) |
-| 🍏 **آی‌او‌اس (iOS IPA)** | [**`selfiyar-v3.0.4-ios.ipa`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4-ios.ipa) | آیفون و آیپد (نصب با Sideloadly / AltStore / استورها) | [![Release](https://img.shields.io/badge/IPA-Ready-silver?style=flat-square)](#) |
-| 🪟 **ویندوز (Windows x64)** | [**`selfiyar-v3.0.4-windows-x64.zip`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4-windows-x64.zip) | ویندوز ۱۰ و ۱۱ نسخه ۶۴ بیتی (Portable) | [![Release](https://img.shields.io/badge/ZIP-Ready-blue?style=flat-square)](#) |
-| 🍎 **مک‌اواس (macOS)** | [**`selfiyar-v3.0.4-macos.zip`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4-macos.zip) | مک‌اواس ۱۲+ (Apple Silicon و Intel) | [![Release](https://img.shields.io/badge/ZIP-Ready-purple?style=flat-square)](#) |
-| 🐧 **لینوکس (Linux x64)** | [**`selfiyar-v3.0.4-linux-x64.tar.gz`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4-linux-x64.tar.gz) | توزیع‌های ۶۴ بیتی لینوکس (Portable Bundle) | [![Release](https://img.shields.io/badge/TAR.GZ-Ready-orange?style=flat-square)](#) |
+| 📱 **اندروید (Android)** | [**`selfiyar-v3.0.5.apk`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5.apk) | اندروید ۸.۰ به بالا (امضای رسمی با کلید دائمی) | [![Release](https://img.shields.io/badge/APK-Ready-success?style=flat-square)](#) |
+| 🍏 **آی‌او‌اس (iOS IPA)** | [**`selfiyar-v3.0.5-ios.ipa`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-ios.ipa) | آیفون و آیپد (نصب با Sideloadly / AltStore / استورها) | [![Release](https://img.shields.io/badge/IPA-Ready-silver?style=flat-square)](#) |
+| 🪟 **ویندوز (Windows x64)** | [**`selfiyar-v3.0.5-windows-x64.zip`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-windows-x64.zip) | ویندوز ۱۰ و ۱۱ نسخه ۶۴ بیتی (Portable) | [![Release](https://img.shields.io/badge/ZIP-Ready-blue?style=flat-square)](#) |
+| 🍎 **مک‌اواس (macOS)** | [**`selfiyar-v3.0.5-macos.zip`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-macos.zip) | مک‌اواس ۱۲+ (Apple Silicon و Intel) | [![Release](https://img.shields.io/badge/ZIP-Ready-purple?style=flat-square)](#) |
+| 🐧 **لینوکس (Linux x64)** | [**`selfiyar-v3.0.5-linux-x64.tar.gz`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-linux-x64.tar.gz) | توزیع‌های ۶۴ بیتی لینوکس (Portable Bundle) | [![Release](https://img.shields.io/badge/TAR.GZ-Ready-orange?style=flat-square)](#) |
 
 > [!TIP]
-> **راهنمای نصب نسخه iOS:** فایل `selfiyar-v3.0.4-ios.ipa` را دانلود کرده و به آسانی از طریق ابزار رایگان [**Sideloadly**](https://sideloadly.io/) (در ویندوز یا مک) یا [**AltStore**](https://altstore.io/) با وارد کردن اپل‌آیدی شخصی روی آیفون نصب نمایید. همچنین این فایل در استورهای ایرانی iOS (سیبچه، سیب‌اپ، اناردونی) قابل بارگذاری و نصب مستقیم است.
+> **راهنمای نصب نسخه iOS:** فایل `selfiyar-v3.0.5-ios.ipa` را دانلود کرده و به آسانی از طریق ابزار رایگان [**Sideloadly**](https://sideloadly.io/) (در ویندوز یا مک) یا [**AltStore**](https://altstore.io/) با وارد کردن اپل‌آیدی شخصی روی آیفون نصب نمایید. همچنین این فایل در استورهای ایرانی iOS (سیبچه، سیب‌اپ، اناردونی) قابل بارگذاری و نصب مستقیم است.
 
 > [!NOTE]
 > **شفافیت و سلامت امنیتی فایل‌ها:** تمامی بسته‌های دانلودی سِلفیار به صورت ایزوله توسط پایپ‌لاین ابری GitHub Actions از سورس‌کد پروژه کامپایل شده‌اند. گزارش سلامت و اسکن زنده بیش از ۷۰ آنتی‌ویروس معتبر جهانی در **[VirusTotal](https://www.virustotal.com/gui/file/2d72dc1dc867efe7c6025cbeddd8a95f695c8800043c00f9a14fa4bc5e89b983)** و کد هش SHA-256 همه فایل‌ها در صفحه انتشار هر نسخه قابل مشاهده و اعتبارسنجی است.

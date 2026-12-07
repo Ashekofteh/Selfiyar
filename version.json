@@ -1,15 +1,15 @@
 {
-  "version": "3.0.4",
-  "build_number": 37,
-  "release_title": "سِلفیار نسخه ۳.۰.۴ (v3.0.4)",
-  "release_notes": "بازیابی خودکار و نامحسوس نشست منقضی‌شده در تمام بخش‌ها (فیش فراموشی، سبد خرید و فروش، افزایش اعتبار، همگام‌سازی و شکار خودکار)، رفع مشکل پنجره درج خودکار رمز پویا در پرداخت‌های متوالی اندروید و درج شماره نسخه در نام فایل‌های خروجی انتشار.",
-  "published_at": "2026-12-07T00:00:00Z",
-  "release_url": "https://github.com/Ashekofteh/Selfiyar/releases/tag/v3.0.4",
+  "version": "3.0.5",
+  "build_number": 38,
+  "release_title": "سِلفیار نسخه ۳.۰.۵ (v3.0.5)",
+  "release_notes": "جداسازی کامل منوی قابل‌رزرو و تعرفه غذاها به تفکیک هر حساب کاربری، ابطال خودکار کش قدیمی سلف‌ها هنگام تغییر قیمت یا غذا، پاک‌سازی کش منو هنگام حذف حساب، و نمایش بازه قیمتی دوخطی (از ... تا ...) برای وعده‌های چندگزینه‌ای در جدول رزروها.",
+  "published_at": "2026-12-07T12:00:00Z",
+  "release_url": "https://github.com/Ashekofteh/Selfiyar/releases/tag/v3.0.5",
   "assets": {
-    "android": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4.apk",
-    "windows": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4-windows-x64.zip",
-    "linux": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4-linux-x64.tar.gz",
-    "macos": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4-macos.zip",
-    "ios": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.4/selfiyar-v3.0.4-ios.ipa"
+    "android": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5.apk",
+    "windows": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-windows-x64.zip",
+    "linux": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-linux-x64.tar.gz",
+    "macos": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-macos.zip",
+    "ios": "https://github.com/Ashekofteh/Selfiyar/releases/download/v3.0.5/selfiyar-v3.0.5-ios.ipa"
   }
 }
