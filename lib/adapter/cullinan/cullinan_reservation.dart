@@ -176,6 +176,8 @@ class CullinanReservation extends CullinanArea {
             }
           }
         }
+      } on PortalMessageGateException {
+        rethrow;
       } catch (_) {
         // Next week is optional, but the caller must be told the coverage is
         // incomplete so it can avoid replacing a fuller cached answer.
@@ -334,6 +336,8 @@ class CullinanReservation extends CullinanArea {
         );
         CullinanForms.rejectIfBounced(next);
         if (_weekCovers(next.body, date)) return next;
+      } on PortalMessageGateException {
+        rethrow;
       } catch (_) {
         // Fall through to the read that starts from a fresh page.
       }
@@ -761,9 +765,7 @@ class CullinanReservation extends CullinanArea {
       body: body,
     );
 
-    if (response.looksLikeLoginPage) {
-      throw const LoginRejectedException('نشست منقضی شده است.');
-    }
+    CullinanForms.rejectIfBounced(response);
 
     // The server either re-renders the grid with the reservation held, or
     // reports a problem. Reading it back is the only honest confirmation.

@@ -56,8 +56,12 @@ class AppServices {
     this.requests,
     this.transport,
     ConnectivityService? connectivity,
+    StreamController<List<PortalMessage>>? portalMessagesController,
   }) : connectivity =
-           connectivity ?? ConnectivityService(checkHost: () async => true);
+           connectivity ?? ConnectivityService(checkHost: () async => true),
+       _portalMessagesController =
+           portalMessagesController ??
+           StreamController<List<PortalMessage>>.broadcast();
 
   /// Builds the real services, backed by the Android platform.
   factory AppServices.forAndroid({
@@ -83,7 +87,15 @@ class AppServices {
       onConnectivityFeedback: (online) =>
           online ? connectivity.markOnline() : connectivity.markOffline(),
     );
-    final client = CullinanPortalClient(transport: transport);
+    final portalMessages = StreamController<List<PortalMessage>>.broadcast();
+    final client = CullinanPortalClient(
+      transport: transport,
+      onPortalMessagesRead: (messages) {
+        if (messages.isNotEmpty && !portalMessages.isClosed) {
+          portalMessages.add(messages);
+        }
+      },
+    );
     // The serialising wrapper is what every consumer sees, so a read and a
     // write for one account can never interleave. The portal's weekly page
     // chains its weeks through the viewstate, so an operation is several
@@ -111,6 +123,7 @@ class AppServices {
       requests: requests,
       transport: transport,
       connectivity: connectivity,
+      portalMessagesController: portalMessages,
     );
   }
 
@@ -132,7 +145,15 @@ class AppServices {
       onConnectivityFeedback: (online) =>
           online ? connectivity.markOnline() : connectivity.markOffline(),
     );
-    final client = CullinanPortalClient(transport: transport);
+    final portalMessages = StreamController<List<PortalMessage>>.broadcast();
+    final client = CullinanPortalClient(
+      transport: transport,
+      onPortalMessagesRead: (messages) {
+        if (messages.isNotEmpty && !portalMessages.isClosed) {
+          portalMessages.add(messages);
+        }
+      },
+    );
     final portal = SerialisedPortalClient(client);
     final credentialStore = theBridge.credentialStore;
     final plainStore = theBridge.plainStore;
@@ -155,6 +176,7 @@ class AppServices {
       requests: requests,
       transport: transport,
       connectivity: connectivity,
+      portalMessagesController: portalMessages,
     );
   }
 
@@ -186,9 +208,22 @@ class AppServices {
   /// risk. Null only in a test that has no transport.
   final RequestLedger? requests;
   final PortalTransport? transport;
+  final StreamController<List<PortalMessage>> _portalMessagesController;
+
+  /// Broadcast stream of mandatory announcements opened from `MyMessage.aspx`
+  /// while unlocking gated portal accounts.
+  Stream<List<PortalMessage>> get portalMessages =>
+      _portalMessagesController.stream;
+
+  /// Emits [messages] on [portalMessages] so the UI can display them.
+  void reportPortalMessages(List<PortalMessage> messages) {
+    if (messages.isEmpty || _portalMessagesController.isClosed) return;
+    _portalMessagesController.add(messages);
+  }
 
   /// Closes network transport sockets and releases resources.
   void dispose() {
+    unawaited(_portalMessagesController.close());
     connectivity.dispose();
     transport?.close();
     if (bridge is DesktopPlatformBridge) {

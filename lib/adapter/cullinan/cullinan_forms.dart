@@ -28,6 +28,16 @@ abstract final class CullinanPaths {
   static const topUp = '/ePay/ePay_Payment.aspx';
   static const topUpList = '/MyCullinan/MyePayList.aspx';
   static const forgotReceipt = '/Reservation/ForgotReceipt.aspx';
+  static const messages = '/MyCullinan/MyMessage.aspx';
+}
+
+/// Thrown when the portal redirects an authenticated request to
+/// `MyMessage.aspx` because the student has unread mandatory announcement(s).
+class PortalMessageGateException implements Exception {
+  const PortalMessageGateException(this.html);
+
+  /// The `MyMessage.aspx` HTML returned by the portal.
+  final String html;
 }
 
 /// The weekly menu's "next week" postback target.
@@ -51,6 +61,62 @@ abstract final class CullinanForms {
     if (response.looksLikeLoginPage) {
       throw const LoginRejectedException('نشست منقضی شده است.');
     }
+    rejectIfMessageLocked(response);
+  }
+
+  /// Throws [PortalMessageGateException] when [response] landed on the
+  /// mandatory announcement gate (`MyMessage.aspx`).
+  static void rejectIfMessageLocked(TransportResponse response) {
+    if (isMessageGateResponse(response)) {
+      throw PortalMessageGateException(response.body);
+    }
+  }
+
+  /// Whether [response] represents `MyMessage.aspx` (either by final redirect
+  /// URI or by DOM markup).
+  static bool isMessageGateResponse(TransportResponse response) {
+    if (response.looksLikeLoginPage || looksLikeAspError(response.body)) {
+      return false;
+    }
+    final path = response.finalUri?.path.toLowerCase() ?? '';
+    if (path.endsWith('/mymessage.aspx') || path == 'mymessage.aspx') {
+      return true;
+    }
+    return looksLikeMessagePage(response.body);
+  }
+
+  /// Whether [html] looks like `/MyCullinan/MyMessage.aspx`.
+  ///
+  /// `MyTransaction.aspx` and `MyePayList.aspx` also render a
+  /// `cphMain_grdContent` table, so that table id alone must never be used.
+  static bool looksLikeMessagePage(String html) {
+    if (html.contains('txtUsernamePlain') || looksLikeAspError(html)) {
+      return false;
+    }
+    final lower = html.toLowerCase();
+    if (RegExp(
+      r'''<form[^>]*action=["'][^"']*mymessage\.aspx''',
+      caseSensitive: false,
+    ).hasMatch(html)) {
+      return true;
+    }
+    if (RegExp(
+      r'''id=["']?[^"'>]*pmessage["']?''',
+      caseSensitive: false,
+    ).hasMatch(html)) {
+      return true;
+    }
+    if (lower.contains('imgbtnmessagetext')) {
+      return true;
+    }
+    if (RegExp(
+          r'''id=["']?dialog-message["']?''',
+          caseSensitive: false,
+        ).hasMatch(html) &&
+        html.contains('عنوان پیام')) {
+      return true;
+    }
+    return false;
   }
 
   /// The hidden WebForms state a post must carry: viewstate, generator, and

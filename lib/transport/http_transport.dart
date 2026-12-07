@@ -36,6 +36,7 @@ class TransportResponse {
     required this.requestCompletedAt,
     this.bytes,
     this.headers = const {},
+    this.finalUri,
   });
 
   final int statusCode;
@@ -54,6 +55,9 @@ class TransportResponse {
   final DateTime requestCompletedAt;
 
   final Map<String, String> headers;
+
+  /// The final request URI after following any redirects.
+  final Uri? finalUri;
 
   /// Measured round-trip time.
   Duration get roundTrip => requestCompletedAt.difference(requestStartedAt);
@@ -230,6 +234,8 @@ class PortalTransport {
     bool followRedirects = true,
   }) async {
     final uri = resolve(path);
+    var currentUri = uri;
+    var currentMethod = method;
     final startedAt = DateTime.now().toUtc();
 
     // The request is counted **before** it is sent, because a request that
@@ -265,11 +271,21 @@ class PortalTransport {
         final location = response.headers['location'];
         if (location == null || location.isEmpty) break;
 
-        final target = location.startsWith('http')
-            ? Uri.parse(location)
-            : resolve(location);
+        final jar = jars.jarFor(accountId);
+        for (final raw in _setCookieValues(response)) {
+          jar.setCookie(raw);
+        }
+
+        final target = currentUri.resolve(location);
+        final followMethod =
+            (response.statusCode == 303 ||
+                (currentMethod == 'POST' &&
+                    (response.statusCode == 301 ||
+                        response.statusCode == 302)))
+            ? 'GET'
+            : currentMethod;
         final follow = http.Request(
-          response.statusCode == 303 ? 'GET' : method,
+          followMethod,
           target,
         )..headers.addAll(_headers(accountId, headers));
 
@@ -287,6 +303,8 @@ class PortalTransport {
 
         final followed = await _http.send(follow).timeout(timeout);
         response = await http.Response.fromStream(followed);
+        currentUri = target;
+        currentMethod = followMethod;
         hops++;
       }
     } on TimeoutException {
@@ -350,6 +368,7 @@ class PortalTransport {
       requestStartedAt: startedAt,
       requestCompletedAt: completedAt,
       headers: response.headers,
+      finalUri: currentUri,
     );
   }
 

@@ -493,3 +493,25 @@ class BookableMenus {
   /// Defaults to `false`: an answer that read both pages is complete.
   final bool partial;
 }
+
+/// A mandatory portal announcement read from `MyMessage.aspx`.
+class PortalMessage {
+  const PortalMessage({
+    required this.accountId,
+    required this.title,
+    required this.body,
+    this.sentDate = '',
+    this.sentTime = '',
+  });
+
+  final AccountId accountId;
+  final String title;
+  final String body;
+  final String sentDate;
+  final String sentTime;
+
+  /// Account-independent key used to deduplicate the same university
+  /// announcement unlocked across multiple saved accounts.
+  String get dedupeKey =>
+      '${title.trim()}|${sentDate.trim()}|${sentTime.trim()}';
+}

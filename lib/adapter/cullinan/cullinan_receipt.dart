@@ -34,6 +34,7 @@ class CullinanReceipt extends CullinanArea {
           'نشست منقضی شده است. لطفا دوباره وارد شوید.',
         );
       }
+      CullinanForms.rejectIfMessageLocked(page);
 
       // 2. Step 1 POST (Submit date, meal, reserve type)
       final step1Body = CullinanParser.forgotReceiptFormBody(
@@ -145,6 +146,8 @@ class CullinanReceipt extends CullinanArea {
       }
 
       return outcome;
+    } on PortalMessageGateException {
+      rethrow;
     } on TransportException catch (e) {
       return ForgotReceiptAmbiguous(e.message);
     } catch (e) {

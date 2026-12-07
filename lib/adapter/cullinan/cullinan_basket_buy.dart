@@ -169,6 +169,10 @@ class CullinanBasketBuy extends CullinanArea {
       _formState = null;
       throw const LoginRejectedException('نشست منقضی شده است.');
     }
+    if (CullinanForms.isMessageGateResponse(response)) {
+      _formState = null;
+      throw PortalMessageGateException(response.body);
+    }
     if (!_isRenderedPage(response) ||
         CullinanParser.buyPageDate(response.body) != wanted) {
       _formState = null;
@@ -202,6 +206,10 @@ class CullinanBasketBuy extends CullinanArea {
       // The session is gone; its cached state is worthless too.
       _formState = null;
       throw const LoginRejectedException('نشست منقضی شده است.');
+    }
+    if (CullinanForms.isMessageGateResponse(response)) {
+      _formState = null;
+      throw PortalMessageGateException(response.body);
     }
 
     if (!_isRenderedPage(response)) {
@@ -240,11 +248,17 @@ class CullinanBasketBuy extends CullinanArea {
     return !CullinanForms.looksLikeAspError(response.body);
   }
 
-  /// Throws when a read came back as the login form, dropping cached state.
+  /// Throws when a read came back as the login form or announcement gate,
+  /// dropping cached state.
   void _rejectIfBounced(TransportResponse response) {
-    if (!response.looksLikeLoginPage) return;
-    _formState = null;
-    throw const LoginRejectedException('نشست منقضی شده است.');
+    if (response.looksLikeLoginPage) {
+      _formState = null;
+      throw const LoginRejectedException('نشست منقضی شده است.');
+    }
+    if (CullinanForms.isMessageGateResponse(response)) {
+      _formState = null;
+      throw PortalMessageGateException(response.body);
+    }
   }
 
   Future<ClaimResult> claim(Session session, ListingId listingId) async {

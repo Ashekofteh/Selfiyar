@@ -38,6 +38,7 @@ class CullinanBasketSale extends CullinanArea {
       if (page.looksLikeLoginPage) {
         return const SaleListingRefused('نشست منقضی شده است.');
       }
+      CullinanForms.rejectIfMessageLocked(page);
 
       final jalaliDate = CullinanForms.jalaliOf(date);
 
@@ -159,6 +160,8 @@ class CullinanBasketSale extends CullinanArea {
       return const SaleListingRefused(
         'سامانه دانشگاه فروش این غذا در سبد را تأیید نکرد.',
       );
+    } on PortalMessageGateException {
+      rethrow;
     } on TransportException catch (e) {
       return SaleListingAmbiguous(e.message);
     } catch (e) {
@@ -186,6 +189,7 @@ class CullinanBasketSale extends CullinanArea {
       if (page.looksLikeLoginPage) {
         return const SaleListingRefused('نشست منقضی شده است.');
       }
+      CullinanForms.rejectIfMessageLocked(page);
 
       final jalaliDate = CullinanForms.jalaliOf(date);
 
@@ -315,6 +319,8 @@ class CullinanBasketSale extends CullinanArea {
       return const SaleListingRefused(
         'غذای مورد نظر در سامانه یافت نشد (احتمالاً به فروش رفته است).',
       );
+    } on PortalMessageGateException {
+      rethrow;
     } on TransportException catch (e) {
       return SaleListingAmbiguous(e.message);
     } catch (e) {

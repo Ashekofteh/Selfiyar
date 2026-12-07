@@ -39,6 +39,7 @@ import 'onboarding_sheet.dart';
 import '../features/reservations/booking_sheet.dart';
 import '../features/reservations/meal_detail_sheet.dart';
 import '../features/accounts/captcha_dialog.dart';
+import '../features/accounts/portal_message_dialog.dart';
 import '../features/dashboard/dashboard_screen.dart';
 import '../features/hunt/hunt_screen.dart';
 import '../features/reminders/reminders_screen.dart';
@@ -85,6 +86,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   bool _isSettlingTopUp = false;
   bool _isTopUpFlowOpen = false;
   StreamSubscription<bool>? _connectivitySub;
+  StreamSubscription<List<PortalMessage>>? _portalMessagesSub;
+  final List<PortalMessage> _pendingPortalMessages = [];
+  Timer? _portalMessageFlushTimer;
+  bool _isShowingPortalMessages = false;
   final Map<AccountId, StreamSubscription<SnipeRunStatus>> _huntStatusSubs = {};
   final Map<AccountId, DateTime> _lastPreflightPassTimes = {};
   AccountId? _pendingTargetAccount;
@@ -123,6 +128,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
             );
           }
         });
+    _portalMessagesSub = widget.services.portalMessages.listen(
+      _onPortalMessagesReceived,
+    );
 
     _sync = PortalSync(
       client: widget.services.client,
@@ -292,6 +300,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_connectivitySub?.cancel());
+    unawaited(_portalMessagesSub?.cancel());
+    _portalMessageFlushTimer?.cancel();
     for (final sub in _huntStatusSubs.values) {
       unawaited(sub.cancel());
     }
@@ -1188,6 +1198,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     } finally {
       _isRefreshing = false;
       if (mounted) widget.state.setSyncing(false);
+      if (mounted && _pendingPortalMessages.isNotEmpty) {
+        unawaited(_flushPendingPortalMessages());
+      }
     }
   }
 
@@ -1335,6 +1348,50 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     }
 
     return _captchaDialogMutex.protect(() => _askForCaptchaGuarded(challenge));
+  }
+
+  void _onPortalMessagesReceived(List<PortalMessage> incoming) {
+    if (!mounted || incoming.isEmpty) return;
+    _pendingPortalMessages.addAll(incoming);
+    if (_isRefreshing || _isTopUpFlowOpen) return;
+    _portalMessageFlushTimer?.cancel();
+    _portalMessageFlushTimer = Timer(const Duration(milliseconds: 250), () {
+      unawaited(_flushPendingPortalMessages());
+    });
+  }
+
+  Future<void> _flushPendingPortalMessages() async {
+    if (!mounted ||
+        _isShowingPortalMessages ||
+        _isRefreshing ||
+        _isTopUpFlowOpen ||
+        _pendingPortalMessages.isEmpty) {
+      return;
+    }
+    _portalMessageFlushTimer?.cancel();
+    _portalMessageFlushTimer = null;
+
+    await _captchaDialogMutex.protect(() async {
+      _isShowingPortalMessages = true;
+      try {
+        while (mounted &&
+            !_isRefreshing &&
+            !_isTopUpFlowOpen &&
+            _pendingPortalMessages.isNotEmpty) {
+          final batch = List<PortalMessage>.from(_pendingPortalMessages);
+          _pendingPortalMessages.clear();
+          final entries = PortalMessageDialog.groupMessages(
+            batch,
+            (accountId) =>
+                widget.state.accountFor(accountId)?.resolvedName ?? accountId,
+          );
+          if (entries.isEmpty) continue;
+          await PortalMessageDialog.show(context, entries: entries);
+        }
+      } finally {
+        _isShowingPortalMessages = false;
+      }
+    });
   }
 
   Future<_CaptchaOutcome> _askForCaptchaGuarded(
@@ -1917,6 +1974,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       }
     } finally {
       _isTopUpFlowOpen = false;
+      if (mounted && _pendingPortalMessages.isNotEmpty) {
+        unawaited(_flushPendingPortalMessages());
+      }
     }
   }
 

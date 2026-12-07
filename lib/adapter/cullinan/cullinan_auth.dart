@@ -97,6 +97,21 @@ class CullinanAuth extends CullinanArea {
     required String password,
     LoginChallengeResponse? challenge,
   }) async {
+    final result = await completeLoginWithGate(
+      username: username,
+      password: password,
+      challenge: challenge,
+    );
+    return result.session;
+  }
+
+  /// Completes login and reports whether the portal immediately redirected the
+  /// fresh session to `MyMessage.aspx` for unread announcements.
+  Future<({Session session, String? messageGateHtml})> completeLoginWithGate({
+    required String username,
+    required String password,
+    LoginChallengeResponse? challenge,
+  }) async {
     final accountId = username;
     final pendingLogin = _pendingLogins.remove(accountId);
     if (pendingLogin == null) {
@@ -170,11 +185,15 @@ class CullinanAuth extends CullinanArea {
     }
 
     final jar = transport.jars.jarFor(accountId);
-    return Session(
+    final session = Session(
       account: accountId,
       cookies: jar.cookies,
       establishedAt: now,
     );
+    final gateHtml = CullinanForms.isMessageGateResponse(response)
+        ? response.body
+        : null;
+    return (session: session, messageGateHtml: gateHtml);
   }
 
   Future<Session> refresh(Session session) async {
@@ -189,6 +208,7 @@ class CullinanAuth extends CullinanArea {
     if (response.looksLikeLoginPage) {
       throw const LoginRejectedException('نشست منقضی شده است.');
     }
+    CullinanForms.rejectIfMessageLocked(response);
     final jar = transport.jars.jarFor(session.account);
     return Session(
       account: session.account,
