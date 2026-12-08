@@ -353,51 +353,132 @@ const String kGatewayInjectionScript = r'''
     }
   }
 
-  function attachListeners() {
-    document.querySelectorAll('input, select').forEach(el => {
-      el.removeEventListener('change', captureFormValues);
-      el.removeEventListener('blur', captureFormValues);
-      el.addEventListener('change', captureFormValues);
-      el.addEventListener('blur', captureFormValues);
-    });
+  function attachListeners(doc, depth) {
+    const root = doc || document;
+    const level = depth || 0;
+    if (!root || level > 4) return;
 
-    document.querySelectorAll('form').forEach(form => {
-      form.removeEventListener('submit', captureFormValues);
-      form.addEventListener('submit', captureFormValues);
-    });
+    if (level === 0) {
+      root.querySelectorAll('input, select').forEach(el => {
+        el.removeEventListener('change', captureFormValues);
+        el.removeEventListener('blur', captureFormValues);
+        el.addEventListener('change', captureFormValues);
+        el.addEventListener('blur', captureFormValues);
+      });
 
-    document.querySelectorAll('button, input[type="submit"], input[type="button"], a').forEach(btn => {
-      btn.removeEventListener('click', captureFormValues);
-      btn.addEventListener('click', captureFormValues);
-    });
+      root.querySelectorAll('form').forEach(form => {
+        form.removeEventListener('submit', captureFormValues);
+        form.addEventListener('submit', captureFormValues);
+      });
 
-    document.querySelectorAll('button, input[type="button"], a, .btn, span').forEach(btn => {
+      root.querySelectorAll('button, input[type="submit"], input[type="button"], a').forEach(btn => {
+        btn.removeEventListener('click', captureFormValues);
+        btn.addEventListener('click', captureFormValues);
+      });
+    }
+
+    root.querySelectorAll('button, input[type="button"], a, .btn, span').forEach(btn => {
       if (looksLikeOtpRequestControl(btn)) {
         btn.removeEventListener('click', notifyOtpRequested);
         btn.addEventListener('click', notifyOtpRequested);
       }
     });
 
-    if (!window.__otpDelegationAttached) {
-      window.__otpDelegationAttached = true;
-      document.addEventListener('click', function(e) {
+    if (!root.__otpDelegationAttached) {
+      root.__otpDelegationAttached = true;
+      root.addEventListener('click', function(e) {
         try {
           const t = e.target;
           const candidate = (t && t.closest)
-            ? t.closest('button, input, a, [role="button"], .btn, label, div, span')
+            ? t.closest('button, input, a, [role="button"], .btn, label, span')
             : t;
           if (looksLikeOtpRequestControl(candidate) || looksLikeOtpRequestControl(t)) {
             notifyOtpRequested();
           }
         } catch (_) {}
       }, true);
-      document.addEventListener('focusin', function(e) {
+      root.addEventListener('focusin', function(e) {
         try {
-          if (looksLikeOtpInput(e.target)) {
+          if (looksLikeOtpInput(e.target) && cleanDigits(e.target.value || '').length < 4) {
             notifyOtpRequested();
           }
         } catch (_) {}
       }, true);
+      root.addEventListener('input', function(e) {
+        try {
+          if (looksLikeOtpInput(e.target) && cleanDigits(e.target.value || '').length === 0) {
+            notifyOtpRequested();
+          }
+        } catch (_) {}
+      }, true);
+    }
+
+    try {
+      const iframes = root.querySelectorAll('iframe');
+      for (const ifr of iframes) {
+        try {
+          const subDoc = ifr.contentDocument || (ifr.contentWindow && ifr.contentWindow.document);
+          if (subDoc) attachListeners(subDoc, level + 1);
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  function inspectOtpInputs(doc, depth) {
+    const root = doc || document;
+    const level = depth || 0;
+    const state = { hasEmpty: false, hasFilled: false };
+    if (!root || level > 4) return state;
+    try {
+      const inputs = root.querySelectorAll('input');
+      for (const el of inputs) {
+        if (!looksLikeOtpInput(el) || el.disabled) continue;
+        const view = root.defaultView || window;
+        const style = view && view.getComputedStyle ? view.getComputedStyle(el) : null;
+        const visible = style
+          ? (style.display !== 'none' && style.visibility !== 'hidden')
+          : true;
+        if (!visible) continue;
+        if (cleanDigits(el.value || '').length >= 4) {
+          state.hasFilled = true;
+        } else {
+          state.hasEmpty = true;
+        }
+      }
+      const iframes = root.querySelectorAll('iframe');
+      for (const ifr of iframes) {
+        try {
+          const subDoc = ifr.contentDocument || (ifr.contentWindow && ifr.contentWindow.document);
+          if (subDoc) {
+            const sub = inspectOtpInputs(subDoc, level + 1);
+            if (sub.hasEmpty) state.hasEmpty = true;
+            if (sub.hasFilled) state.hasFilled = true;
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return state;
+  }
+
+  function notifyPaymentFormReady() {
+    if (window.__hasReportedSuccess) return;
+    const host = (window.location.hostname || '').toLowerCase();
+    if (host.includes('uk.ac.ir') || host === 'sekaad.ir' || host.endsWith('.sekaad.ir')) {
+      return;
+    }
+    const otpState = inspectOtpInputs(document, 0);
+    if (otpState.hasFilled) {
+      window.__hadFilledOtpInput = true;
+      return;
+    }
+    if (otpState.hasEmpty && (!window.__paymentFormReadySent || window.__hadFilledOtpInput)) {
+      window.__paymentFormReadySent = true;
+      window.__hadFilledOtpInput = false;
+      if (window.BankCardCaptureChannel) {
+        window.BankCardCaptureChannel.postMessage(JSON.stringify({
+          type: 'payment_form_ready'
+        }));
+      }
     }
   }
 
@@ -407,6 +488,8 @@ const String kGatewayInjectionScript = r'''
       .replace(/ي/g, 'ی')
       .replace(/ك/g, 'ک')
       .replace(/\u200c/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
       .toLowerCase();
   }
 
@@ -415,18 +498,40 @@ const String kGatewayInjectionScript = r'''
     const rawText = el.innerText || el.textContent || el.value ||
       (el.getAttribute ? (el.getAttribute('aria-label') || el.getAttribute('title') || '') : '');
     const normText = normalizePersianText(rawText);
-    if (
-      normText.includes('رمز پویا') ||
-      normText.includes('درخواست رمز') ||
-      normText.includes('دریافت رمز') ||
-      normText.includes('ارسال رمز') ||
-      normText.includes('رمز دوم') ||
-      normText.includes('رمز یکبار') ||
-      normText.includes('یکبار مصرف') ||
-      normText.includes('otp') ||
-      normText.includes('dynamic')
-    ) {
+    const hasOtpText =
+      normText.length <= 60 && (
+        normText.includes('رمز پویا') ||
+        normText.includes('درخواست رمز') ||
+        normText.includes('دریافت رمز') ||
+        normText.includes('ارسال رمز') ||
+        normText.includes('رمز دوم') ||
+        normText.includes('رمز یکبار') ||
+        normText.includes('یکبار مصرف') ||
+        normText.includes('دریافت کد') ||
+        normText.includes('ارسال کد') ||
+        normText.includes('درخواست کد') ||
+        normText.includes('ارسال مجدد') ||
+        normText.includes('درخواست مجدد') ||
+        normText.includes('کد پویا') ||
+        normText.includes('کد تایید') ||
+        normText.includes('کد تأیید') ||
+        normText.includes('کد یکبار') ||
+        normText.includes('حریم') ||
+        normText.includes('otp') ||
+        normText.includes('dynamic')
+      );
+    if (hasOtpText) {
       return true;
+    }
+    if (
+      normText.length <= 60 && (
+        normText === 'پرداخت' ||
+        normText.includes('انصراف') ||
+        normText.includes('لغو') ||
+        normText.includes('بازگشت')
+      )
+    ) {
+      return false;
     }
     const meta = [
       el.id || '',
@@ -804,12 +909,14 @@ const String kGatewayInjectionScript = r'''
     return;
   }
 
-  attachListeners();
+  attachListeners(document, 0);
   checkSuccessAndAutoReturn();
+  notifyPaymentFormReady();
   if (!window.__bankCaptureInterval) {
     window.__bankCaptureInterval = setInterval(() => {
       captureFormValues();
       checkSuccessAndAutoReturn();
+      notifyPaymentFormReady();
     }, 1200);
   }
 })();

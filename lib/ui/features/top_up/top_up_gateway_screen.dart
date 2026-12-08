@@ -150,7 +150,8 @@ class TopUpGatewayScreen extends StatefulWidget {
   State<TopUpGatewayScreen> createState() => _TopUpGatewayScreenState();
 }
 
-class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
+class _TopUpGatewayScreenState extends State<TopUpGatewayScreen>
+    with WidgetsBindingObserver {
   WebViewController? _controller;
   bool _isDesktop = false;
 
@@ -164,7 +165,9 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
   bool _isBridgingSekaad = false;
   bool _hasVisitedBank = false;
   bool _portalPageStarted = false;
-  bool _smsConsentStarted = false;
+  bool _awaitingOtp = true;
+  bool _smsStartInFlight = false;
+  bool _smsForcePending = false;
   bool _smsConsentArmedForBankPage = false;
   bool _smsConsentStopped = false;
   int _smsConsentAutoRearmCount = 0;
@@ -184,6 +187,7 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _cards = List.of(widget.savedCards);
     _isDesktop =
         !kIsWeb && (Platform.isWindows || Platform.isMacOS || Platform.isLinux);
@@ -206,33 +210,69 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
     unawaited(_initializeAndLoad());
   }
 
-  Future<void> _ensureSmsUserConsentStarted({bool force = false}) async {
-    if ((!force && _smsConsentStarted) ||
-        _disposed ||
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        _awaitingOtp &&
+        !_disposed &&
+        mounted &&
+        !_paymentSuccessDetected &&
+        !_isReturningToPortal &&
+        !_portalReturnCompleted) {
+      // Non-force check lets Android reuse a fresh in-flight GMS session (no
+      // duplicate queue entry), preserve any deferred consent intent or pending
+      // OTP, and arm a fresh request if the previous window aged out.
+      unawaited(_ensureSmsUserConsentStarted());
+    }
+  }
+
+  Future<void> _ensureSmsUserConsentStarted({
+    bool force = false,
+    bool resetRearmBudget = false,
+  }) async {
+    if (_disposed ||
         !mounted ||
         _paymentSuccessDetected ||
         _isReturningToPortal ||
         _portalReturnCompleted) {
       return;
     }
-    _smsConsentStarted = true;
+    if (resetRearmBudget) {
+      _smsConsentAutoRearmCount = 0;
+    }
+    _smsRearmTimer?.cancel();
+    _smsRearmTimer = null;
+    if (_smsStartInFlight) {
+      if (force) {
+        _smsForcePending = true;
+      }
+      return;
+    }
+    _smsStartInFlight = true;
     _smsConsentStopped = false;
     try {
       final starter = force
           ? (widget.onRestartSmsUserConsent ?? widget.onStartSmsUserConsent)
           : widget.onStartSmsUserConsent;
-      final started = await starter?.call();
-      if (started == false && !_disposed && mounted) {
-        _smsConsentStarted = false;
-      }
+      await starter?.call();
     } catch (e) {
       widget.diagLog?.record(
         area: 'gateway',
         code: 'sms_consent_start_failed',
         detail: e.runtimeType.toString(),
       );
-      if (!_disposed && mounted) {
-        _smsConsentStarted = false;
+    } finally {
+      _smsStartInFlight = false;
+      if (_smsForcePending) {
+        _smsForcePending = false;
+        if (!_disposed &&
+            mounted &&
+            _awaitingOtp &&
+            !_paymentSuccessDetected &&
+            !_isReturningToPortal &&
+            !_portalReturnCompleted) {
+          unawaited(_ensureSmsUserConsentStarted(force: true));
+        }
       }
     }
   }
@@ -240,7 +280,8 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
   void _stopSmsConsentForCompletedPayment() {
     _smsRearmTimer?.cancel();
     _smsRearmTimer = null;
-    _smsConsentStarted = false;
+    _awaitingOtp = false;
+    _smsForcePending = false;
     if (_smsConsentStopped) return;
     _smsConsentStopped = true;
     unawaited(widget.onStopSmsUserConsent?.call());
@@ -252,7 +293,7 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
         _paymentSuccessDetected ||
         _isReturningToPortal ||
         _portalReturnCompleted ||
-        _receivedOtp != null) {
+        !_awaitingOtp) {
       return;
     }
     if (_smsConsentAutoRearmCount >= _maxSmsAutoRearms) return;
@@ -264,7 +305,7 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
           _paymentSuccessDetected ||
           _isReturningToPortal ||
           _portalReturnCompleted ||
-          _receivedOtp != null) {
+          !_awaitingOtp) {
         return;
       }
       unawaited(_ensureSmsUserConsentStarted(force: true));
@@ -277,7 +318,7 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
         _paymentSuccessDetected ||
         _isReturningToPortal ||
         _portalReturnCompleted ||
-        _receivedOtp != null) {
+        !_awaitingOtp) {
       return;
     }
     final delay = reason == 'timeout'
@@ -449,8 +490,13 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
             );
           }
         }
-      } else if (type == 'otp_requested') {
-        unawaited(_ensureSmsUserConsentStarted(force: true));
+      } else if (type == 'otp_requested' || type == 'payment_form_ready') {
+        if (!_paymentSuccessDetected &&
+            !_isReturningToPortal &&
+            !_portalReturnCompleted) {
+          _awaitingOtp = true;
+          unawaited(_ensureSmsUserConsentStarted(resetRearmBudget: true));
+        }
       } else if (type == 'sekaad_error') {
         _sekaadBridgeTimer?.cancel();
         if (!_disposed && mounted && _isBridgingSekaad) {
@@ -552,11 +598,11 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
     await _autoFillCard(card);
     if (!_disposed &&
         mounted &&
-        _receivedOtp == null &&
         !_paymentSuccessDetected &&
         !_isReturningToPortal &&
         !_portalReturnCompleted) {
-      unawaited(_ensureSmsUserConsentStarted(force: true));
+      _awaitingOtp = true;
+      unawaited(_ensureSmsUserConsentStarted(resetRearmBudget: true));
     }
   }
 
@@ -761,12 +807,12 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
       unawaited(widget.onProtectWebViewRenderer?.call());
       if (isPageFinish &&
           !_smsConsentArmedForBankPage &&
-          _receivedOtp == null &&
+          _awaitingOtp &&
           !_paymentSuccessDetected &&
           !_isReturningToPortal &&
           !_portalReturnCompleted) {
         _smsConsentArmedForBankPage = true;
-        unawaited(_ensureSmsUserConsentStarted(force: true));
+        unawaited(_ensureSmsUserConsentStarted());
       }
     }
   }
@@ -818,10 +864,14 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
       // A non-OTP SMS (e.g. a delayed debit alert from a prior payment)
       // consumes Play Services' one-shot User Consent session; re-arm
       // automatically so the incoming OTP SMS can still show the popup.
+      _awaitingOtp = true;
       _scheduleSmsConsentAutoRearm(delay: const Duration(milliseconds: 600));
       return;
     }
     _smsRearmTimer?.cancel();
+    _smsRearmTimer = null;
+    _awaitingOtp = false;
+    _smsConsentAutoRearmCount = 0;
     setState(() {
       _receivedOtp = code;
     });
@@ -896,6 +946,7 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
       _error = null;
       _hasVisitedBank = false;
       _portalPageStarted = false;
+      _awaitingOtp = true;
       _smsConsentArmedForBankPage = false;
       _smsConsentAutoRearmCount = 0;
       _isBridgingSekaad = isSekaadGatewayUrl(widget.gateway.toString());
@@ -929,6 +980,7 @@ class _TopUpGatewayScreenState extends State<TopUpGatewayScreen> {
   @override
   void dispose() {
     _disposed = true;
+    WidgetsBinding.instance.removeObserver(this);
     _portalFallbackTimer?.cancel();
     _sekaadBridgeTimer?.cancel();
     _smsRearmTimer?.cancel();

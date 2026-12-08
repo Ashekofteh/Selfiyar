@@ -25,6 +25,7 @@ class TopUpCoordinator {
 
   bool isSettlingTopUp = false;
   bool isTopUpFlowOpen = false;
+  int _gatewaySessionToken = 0;
 
   /// Deferred user operation waiting for payment completion.
   PendingUserAction? pendingAction;
@@ -235,6 +236,12 @@ class TopUpCoordinator {
     final pushCtx = host.mountedContext;
     if (pushCtx == null || !pushCtx.mounted) return null;
 
+    // Scope bridge callbacks to this gateway instance so a delayed dispose()
+    // running at the end of a pop transition cannot clear a newer payment
+    // session's SMS User Consent listeners or stop its receiver.
+    final sessionToken = ++_gatewaySessionToken;
+    final bridge = host.services.bridge;
+
     await Navigator.of(pushCtx).push(
       MaterialPageRoute<void>(
         builder: (_) => TopUpGatewayScreen(
@@ -244,19 +251,36 @@ class TopUpCoordinator {
           savedCards: host.state.savedBankCards,
           onSaveCard: host.state.saveBankCard,
           onDeleteCard: host.state.deleteBankCard,
-          onAuthenticateBiometric: host.services.bridge.authenticateBiometric,
-          onStartSmsUserConsent: host.services.bridge.startSmsUserConsent,
-          onRestartSmsUserConsent: () =>
-              host.services.bridge.startSmsUserConsent(force: true),
-          onListenOtpSms: host.services.bridge.onOtpSmsReceived,
-          onListenSmsConsentEnded: host.services.bridge.onSmsConsentEnded,
-          onStopSmsUserConsent: host.services.bridge.stopSmsUserConsent,
-          onSetWebViewCookies: host.services.bridge.setWebViewCookies,
-          onProtectWebViewRenderer:
-              host.services.bridge.protectWebViewRenderer,
-          onCleanupPaymentWebView: host.services.bridge.cleanupPaymentWebView,
-          onListenWebViewRendererGone:
-              host.services.bridge.onWebViewRendererGone,
+          onAuthenticateBiometric: bridge.authenticateBiometric,
+          onStartSmsUserConsent: () => _gatewaySessionToken == sessionToken
+              ? bridge.startSmsUserConsent()
+              : Future<bool>.value(false),
+          onRestartSmsUserConsent: () => _gatewaySessionToken == sessionToken
+              ? bridge.startSmsUserConsent(force: true)
+              : Future<bool>.value(false),
+          onListenOtpSms: (handler) {
+            if (_gatewaySessionToken == sessionToken) {
+              bridge.onOtpSmsReceived(handler);
+            }
+          },
+          onListenSmsConsentEnded: (handler) {
+            if (_gatewaySessionToken == sessionToken) {
+              bridge.onSmsConsentEnded(handler);
+            }
+          },
+          onStopSmsUserConsent: () => _gatewaySessionToken == sessionToken
+              ? bridge.stopSmsUserConsent()
+              : Future<void>.value(),
+          onSetWebViewCookies: bridge.setWebViewCookies,
+          onProtectWebViewRenderer: bridge.protectWebViewRenderer,
+          onCleanupPaymentWebView: () => _gatewaySessionToken == sessionToken
+              ? bridge.cleanupPaymentWebView()
+              : Future<void>.value(),
+          onListenWebViewRendererGone: (handler) {
+            if (_gatewaySessionToken == sessionToken) {
+              bridge.onWebViewRendererGone(handler);
+            }
+          },
           diagLog: host.services.diagLog,
           onReturned: settle,
         ),

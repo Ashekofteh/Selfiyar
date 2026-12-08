@@ -17,11 +17,14 @@ class SmsConsentStateTest {
         assertEquals(SmsConsentState.StartAction.START_NEW, firstStart.action)
         assertEquals(1L, firstStart.generation)
         assertTrue(state.isInFlight)
+        assertTrue(state.isSessionActive)
         assertFalse(state.isDialogOpen)
+        assertTrue(state.onStartConfirmed(firstStart.generation))
 
         val firstDialog = state.tryClaimDialogLaunch()
         assertEquals(1L, firstDialog)
         assertFalse(state.isInFlight)
+        assertFalse(state.isSessionActive)
         assertTrue(state.isDialogOpen)
 
         state.onDialogResult(1L, "رمز دوم: 123456")
@@ -46,12 +49,15 @@ class SmsConsentStateTest {
     }
 
     @Test
-    fun reusesActiveRequestAndIgnoresWhileDialogOpen() {
-        val state = SmsConsentState(clockMs = { 10_000L })
+    fun reusesActiveFreshRequestAndIgnoresWhileDialogOpen() {
+        var nowMs = 10_000L
+        val state = SmsConsentState(clockMs = { nowMs })
 
         val initial = state.beginStart()
         assertEquals(SmsConsentState.StartAction.START_NEW, initial.action)
+        assertTrue(state.onStartConfirmed(initial.generation))
 
+        nowMs += 30_000L
         val duplicateWhileInFlight = state.beginStart()
         assertEquals(SmsConsentState.StartAction.REUSE_ACTIVE, duplicateWhileInFlight.action)
         assertEquals(initial.generation, duplicateWhileInFlight.generation)
@@ -66,29 +72,110 @@ class SmsConsentStateTest {
     }
 
     @Test
-    fun timedOutSessionResetsAfter305Seconds() {
+    fun refreshesAgingRequestUnackedStartAndTimedOutDialog() {
         var nowMs = 5_000L
         val state = SmsConsentState(clockMs = { nowMs })
 
-        val first = state.beginStart()
-        assertEquals(SmsConsentState.StartAction.START_NEW, first.action)
-        assertEquals(1L, first.generation)
-
-        nowMs += SmsConsentState.CONSENT_TIMEOUT_MS - 1L
+        // Unacknowledged start is reused briefly, then refreshed after START_ACK_TIMEOUT_MS.
+        val unacked = state.beginStart()
+        assertEquals(SmsConsentState.StartAction.START_NEW, unacked.action)
+        nowMs += SmsConsentState.START_ACK_TIMEOUT_MS - 1L
         assertEquals(SmsConsentState.StartAction.REUSE_ACTIVE, state.beginStart().action)
-
         nowMs += 1L
-        val afterTimeout = state.beginStart()
-        assertEquals(SmsConsentState.StartAction.START_NEW, afterTimeout.action)
-        assertEquals(2L, afterTimeout.generation)
+        val retriedUnacked = state.beginStart()
+        assertEquals(SmsConsentState.StartAction.START_NEW, retriedUnacked.action)
+        assertEquals(2L, retriedUnacked.generation)
 
-        assertEquals(2L, state.tryClaimDialogLaunch())
+        // Confirmed request is reused until REFRESH_THRESHOLD_MS, then refreshed before 5m expiry.
+        assertTrue(state.onStartConfirmed(retriedUnacked.generation))
+        nowMs += SmsConsentState.REFRESH_THRESHOLD_MS - 1L
+        assertEquals(SmsConsentState.StartAction.REUSE_ACTIVE, state.beginStart().action)
+        nowMs += 1L
+        val refreshed = state.beginStart()
+        assertEquals(SmsConsentState.StartAction.START_NEW, refreshed.action)
+        assertEquals(3L, refreshed.generation)
+
+        // Stuck open dialog resets after CONSENT_TIMEOUT_MS.
+        assertEquals(3L, state.tryClaimDialogLaunch())
         nowMs += SmsConsentState.CONSENT_TIMEOUT_MS
         val afterDialogTimeout = state.beginStart()
         assertEquals(SmsConsentState.StartAction.START_NEW, afterDialogTimeout.action)
-        assertEquals(3L, afterDialogTimeout.generation)
+        assertEquals(4L, afterDialogTimeout.generation)
         assertTrue(state.isInFlight)
         assertFalse(state.isDialogOpen)
+    }
+
+    @Test
+    fun staleTimeoutsBeforeAckAndBeforeMinValidWindowAreIgnored() {
+        var nowMs = 100_000L
+        val state = SmsConsentState(clockMs = { nowMs })
+
+        val start = state.beginStart()
+        assertEquals(SmsConsentState.StartAction.START_NEW, start.action)
+
+        // GMS flushes expired prior requests synchronously BEFORE addOnSuccessListener fires.
+        nowMs += 80L
+        assertEquals(SmsConsentState.TimeoutOutcome.IGNORED_STALE, state.onTimeoutBroadcast())
+        assertTrue(state.isInFlight)
+        assertTrue(state.isSessionActive)
+
+        // Confirm start; GMS later flushes an older orphan right before SUCCESS when SMS arrives.
+        nowMs += 100L
+        assertTrue(state.onStartConfirmed(start.generation))
+
+        nowMs += 43_000L
+        assertEquals(SmsConsentState.TimeoutOutcome.IGNORED_STALE, state.onTimeoutBroadcast())
+        assertTrue(state.isInFlight)
+        assertTrue(state.isSessionActive)
+
+        // Still just under MIN_VALID_TIMEOUT_MS -> still stale.
+        nowMs = 100_180L + SmsConsentState.MIN_VALID_TIMEOUT_MS - 1L
+        assertEquals(SmsConsentState.TimeoutOutcome.IGNORED_STALE, state.onTimeoutBroadcast())
+        assertTrue(state.isInFlight)
+
+        // Trailing SUCCESS broadcast 6ms later claims the dialog immediately.
+        nowMs += 6L
+        assertEquals(start.generation, state.tryClaimDialogLaunch())
+        assertTrue(state.isDialogOpen)
+        assertFalse(state.isInFlight)
+    }
+
+    @Test
+    fun eligibleTimeoutClearsInFlightWhileAllowingTrailingSuccess() {
+        var nowMs = 1_000L
+        val state = SmsConsentState(clockMs = { nowMs })
+
+        val start = state.beginStart()
+        assertTrue(state.onStartConfirmed(start.generation))
+
+        nowMs += SmsConsentState.MIN_VALID_TIMEOUT_MS
+        assertEquals(SmsConsentState.TimeoutOutcome.EXPIRED, state.onTimeoutBroadcast())
+        assertFalse(state.isInFlight)
+        assertTrue(state.isSessionActive)
+
+        // Duplicate TIMEOUT right after EXPIRED is ignored (no double re-arm).
+        assertEquals(SmsConsentState.TimeoutOutcome.IGNORED_INACTIVE, state.onTimeoutBroadcast())
+
+        // A SUCCESS broadcast arriving milliseconds after the TIMEOUT is still captured!
+        nowMs += 6L
+        assertEquals(start.generation, state.tryClaimDialogLaunch())
+        assertTrue(state.isDialogOpen)
+        assertFalse(state.isSessionActive)
+    }
+
+    @Test
+    fun eligibleTimeoutAllowsTrailingDeferredLaunchWhenPaused() {
+        var nowMs = 1_000L
+        val state = SmsConsentState(clockMs = { nowMs })
+
+        val start = state.beginStart()
+        assertTrue(state.onStartConfirmed(start.generation))
+
+        nowMs += SmsConsentState.MIN_VALID_TIMEOUT_MS + 10_000L
+        assertEquals(SmsConsentState.TimeoutOutcome.EXPIRED, state.onTimeoutBroadcast())
+        assertEquals(start.generation, state.tryDeferConsentLaunch())
+        assertTrue(state.hasPendingConsent)
+        assertFalse(state.isSessionActive)
     }
 
     @Test
@@ -113,25 +200,64 @@ class SmsConsentStateTest {
     }
 
     @Test
+    fun inSessionBeginStartPreservesPendingOtpAndPendingConsent() {
+        val state = SmsConsentState(clockMs = { 5_000L })
+
+        // Deferred consent intent must NOT be dropped by force=true (e.g. post-biometric).
+        val first = state.beginStart()
+        val deferredGen = state.tryDeferConsentLaunch()!!
+        assertEquals(first.generation, deferredGen)
+
+        val duringPendingConsent = state.beginStart(force = true)
+        assertEquals(
+            SmsConsentState.StartAction.IGNORE_PENDING_CONSENT,
+            duringPendingConsent.action,
+        )
+        assertEquals(deferredGen, duringPendingConsent.generation)
+        assertTrue(state.hasPendingConsent)
+
+        assertTrue(state.tryClaimDeferredDialogLaunch(deferredGen))
+        state.onDialogResult(deferredGen, "رمز پویا: 482915")
+        assertTrue(state.hasPendingOtp())
+
+        // Non-force start (e.g. AppLifecycleState.resumed racing onPostResume dispatch)
+        // must neither arm a fresh GMS request nor discard pendingOtpMessage.
+        val duringPendingOtp = state.beginStart(force = false)
+        assertEquals(SmsConsentState.StartAction.IGNORE_PENDING_OTP, duringPendingOtp.action)
+        assertFalse(state.isInFlight)
+        assertTrue(state.hasPendingOtp())
+
+        // Even an explicit force=true in the same session keeps the accepted OTP deliverable.
+        val forced = state.beginStart(force = true)
+        assertEquals(SmsConsentState.StartAction.START_NEW, forced.action)
+        assertEquals("رمز پویا: 482915", state.consumePendingOtp())
+    }
+
+    @Test
     fun failuresAndBroadcastTerminalResetSessionCleanly() {
         val state = SmsConsentState(clockMs = { 1_000L })
 
         val first = state.beginStart()
         state.onStartFailed(first.generation)
         assertFalse(state.isInFlight)
+        assertFalse(state.isSessionActive)
         assertFalse(state.isDialogOpen)
 
         val second = state.beginStart()
         assertEquals(SmsConsentState.StartAction.START_NEW, second.action)
         val dialogGen = state.tryClaimDialogLaunch()!!
+        // Stale broadcast error must not clobber an open dialog.
+        assertFalse(state.onBroadcastTerminal(dialogGen))
+        assertTrue(state.isDialogOpen)
         state.onDialogLaunchFailed(dialogGen)
         assertFalse(state.isInFlight)
         assertFalse(state.isDialogOpen)
 
         val third = state.beginStart()
         assertEquals(SmsConsentState.StartAction.START_NEW, third.action)
-        state.onBroadcastTerminal(third.generation)
+        assertTrue(state.onBroadcastTerminal(third.generation))
         assertFalse(state.isInFlight)
+        assertFalse(state.isSessionActive)
         assertFalse(state.isDialogOpen)
     }
 
@@ -148,7 +274,8 @@ class SmsConsentStateTest {
         assertEquals(2L, forced.generation)
         assertTrue(state.isInFlight)
 
-        // Late failure from generation 1 must not clobber active generation 2.
+        // Late failure/confirm from generation 1 must not clobber active generation 2.
+        assertFalse(state.onStartConfirmed(initial.generation))
         state.onStartFailed(initial.generation)
         assertTrue(state.isInFlight)
         assertTrue(state.isCurrent(forced.generation))
