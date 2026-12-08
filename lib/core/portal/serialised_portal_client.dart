@@ -150,6 +150,16 @@ class SerialisedPortalClient implements PortalClient {
       );
 
   @override
+  Future<Map<MealRef, List<MenuOption>>> fetchHallOptions(
+    Session session, {
+    required List<MealRef> meals,
+    required HallId hallId,
+  }) => _exclusive(
+    session.account,
+    () => _inner.fetchHallOptions(session, meals: meals, hallId: hallId),
+  );
+
+  @override
   Future<List<Reservation>> fetchReservations(Session session) =>
       _exclusive(session.account, () => _inner.fetchReservations(session));
 

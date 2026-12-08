@@ -10,16 +10,16 @@
 [![Platform Support](https://img.shields.io/badge/Platform-Android%20%7C%20iOS%20%7C%20Windows%20%7C%20macOS%20%7C%20Linux-3b82f6?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Ashekofteh/Selfiyar/releases)
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?style=for-the-badge&logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.x-0175C2?style=for-the-badge&logo=dart&logoColor=white)](https://dart.dev)
-[![Tests Passing](https://img.shields.io/badge/Tests-1699%2F1699%20Passed-10b981?style=for-the-badge&logo=checkmarx&logoColor=white)](https://github.com/Ashekofteh/Selfiyar/actions)
+[![Tests Passing](https://img.shields.io/badge/Tests-1724%2F1724%20Passed-10b981?style=for-the-badge&logo=checkmarx&logoColor=white)](https://github.com/Ashekofteh/Selfiyar/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-f59e0b?style=for-the-badge)](LICENSE)
 
 <br/>
 
-[📱 دانلود اندروید](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0.apk) &bull;
-[🍏 دانلود آی‌او‌اس (iOS)](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0-ios.ipa) &bull;
-[🪟 دانلود ویندوز](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0-windows-x64.zip) &bull;
-[🍎 دانلود مک‌اواس](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0-macos.zip) &bull;
-[🐧 دانلود لینوکس](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0-linux-x64.tar.gz) &bull;
+[📱 دانلود اندروید](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.1/selfiyar-v4.0.1.apk) &bull;
+[🍏 دانلود آی‌او‌اس (iOS)](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.1/selfiyar-v4.0.1-ios.ipa) &bull;
+[🪟 دانلود ویندوز](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.1/selfiyar-v4.0.1-windows-x64.zip) &bull;
+[🍎 دانلود مک‌اواس](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.1/selfiyar-v4.0.1-macos.zip) &bull;
+[🐧 دانلود لینوکس](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.1/selfiyar-v4.0.1-linux-x64.tar.gz) &bull;
 [✨ قابلیت‌های کلیدی](#features) &bull;
 [📸 تصاویر](#screenshots) &bull;
 [🏗️ معماری](#architecture) &bull;
@@ -41,14 +41,14 @@
 
 | پلتفرم | فایل دانلودی | توضیحات و پیش‌نیاز | وضعیت |
 | :--- | :--- | :--- | :---: |
-| 📱 **اندروید (Android)** | [**`selfiyar-v4.0.0.apk`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0.apk) | اندروید ۸.۰ به بالا (امضای رسمی با کلید دائمی) | [![Release](https://img.shields.io/badge/APK-Ready-success?style=flat-square)](#) |
-| 🍏 **آی‌او‌اس (iOS IPA)** | [**`selfiyar-v4.0.0-ios.ipa`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0-ios.ipa) | آیفون و آیپد (نصب با Sideloadly / AltStore / استورها) | [![Release](https://img.shields.io/badge/IPA-Ready-silver?style=flat-square)](#) |
-| 🪟 **ویندوز (Windows x64)** | [**`selfiyar-v4.0.0-windows-x64.zip`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0-windows-x64.zip) | ویندوز ۱۰ و ۱۱ نسخه ۶۴ بیتی (Portable) | [![Release](https://img.shields.io/badge/ZIP-Ready-blue?style=flat-square)](#) |
-| 🍎 **مک‌اواس (macOS)** | [**`selfiyar-v4.0.0-macos.zip`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0-macos.zip) | مک‌اواس ۱۲+ (Apple Silicon و Intel) | [![Release](https://img.shields.io/badge/ZIP-Ready-purple?style=flat-square)](#) |
-| 🐧 **لینوکس (Linux x64)** | [**`selfiyar-v4.0.0-linux-x64.tar.gz`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.0/selfiyar-v4.0.0-linux-x64.tar.gz) | توزیع‌های ۶۴ بیتی لینوکس (Portable Bundle) | [![Release](https://img.shields.io/badge/TAR.GZ-Ready-orange?style=flat-square)](#) |
+| 📱 **اندروید (Android)** | [**`selfiyar-v4.0.1.apk`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.1/selfiyar-v4.0.1.apk) | اندروید ۸.۰ به بالا (امضای رسمی با کلید دائمی) | [![Release](https://img.shields.io/badge/APK-Ready-success?style=flat-square)](#) |
+| 🍏 **آی‌او‌اس (iOS IPA)** | [**`selfiyar-v4.0.1-ios.ipa`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.1/selfiyar-v4.0.1-ios.ipa) | آیفون و آیپد (نصب با Sideloadly / AltStore / استورها) | [![Release](https://img.shields.io/badge/IPA-Ready-silver?style=flat-square)](#) |
+| 🪟 **ویندوز (Windows x64)** | [**`selfiyar-v4.0.1-windows-x64.zip`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.1/selfiyar-v4.0.1-windows-x64.zip) | ویندوز ۱۰ و ۱۱ نسخه ۶۴ بیتی (Portable) | [![Release](https://img.shields.io/badge/ZIP-Ready-blue?style=flat-square)](#) |
+| 🍎 **مک‌اواس (macOS)** | [**`selfiyar-v4.0.1-macos.zip`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.1/selfiyar-v4.0.1-macos.zip) | مک‌اواس ۱۲+ (Apple Silicon و Intel) | [![Release](https://img.shields.io/badge/ZIP-Ready-purple?style=flat-square)](#) |
+| 🐧 **لینوکس (Linux x64)** | [**`selfiyar-v4.0.1-linux-x64.tar.gz`**](https://github.com/Ashekofteh/Selfiyar/releases/download/v4.0.1/selfiyar-v4.0.1-linux-x64.tar.gz) | توزیع‌های ۶۴ بیتی لینوکس (Portable Bundle) | [![Release](https://img.shields.io/badge/TAR.GZ-Ready-orange?style=flat-square)](#) |
 
 > [!TIP]
-> **راهنمای نصب نسخه iOS:** فایل `selfiyar-v4.0.0-ios.ipa` را دانلود کرده و به آسانی از طریق ابزار رایگان [**Sideloadly**](https://sideloadly.io/) (در ویندوز یا مک) یا [**AltStore**](https://altstore.io/) با وارد کردن اپل‌آیدی شخصی روی آیفون نصب نمایید. همچنین این فایل در استورهای ایرانی iOS (سیبچه، سیب‌اپ، اناردونی) قابل بارگذاری و نصب مستقیم است.
+> **راهنمای نصب نسخه iOS:** فایل `selfiyar-v4.0.1-ios.ipa` را دانلود کرده و به آسانی از طریق ابزار رایگان [**Sideloadly**](https://sideloadly.io/) (در ویندوز یا مک) یا [**AltStore**](https://altstore.io/) با وارد کردن اپل‌آیدی شخصی روی آیفون نصب نمایید. همچنین این فایل در استورهای ایرانی iOS (سیبچه، سیب‌اپ، اناردونی) قابل بارگذاری و نصب مستقیم است.
 
 > [!NOTE]
 > **شفافیت و سلامت امنیتی فایل‌ها:** تمامی بسته‌های دانلودی سِلفیار به صورت ایزوله توسط پایپ‌لاین ابری GitHub Actions از سورس‌کد پروژه کامپایل شده‌اند. گزارش سلامت و اسکن زنده بیش از ۷۰ آنتی‌ویروس معتبر جهانی در **[VirusTotal](https://www.virustotal.com/gui/file/2d72dc1dc867efe7c6025cbeddd8a95f695c8800043c00f9a14fa4bc5e89b983)** و کد هش SHA-256 همه فایل‌ها در صفحه انتشار هر نسخه قابل مشاهده و اعتبارسنجی است.

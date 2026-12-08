@@ -376,6 +376,12 @@ class _HomeShellState extends State<HomeShell>
               widget.state.accounts.first.id,
           rows,
         ),
+        onLoadHallOptions: (meals, hallId) => _reservations.loadHallOptions(
+          widget.state.selectedReservationsAccountId ??
+              widget.state.accounts.first.id,
+          meals,
+          hallId,
+        ),
         onTopUpOfferings: (deficit, offerings) => _topUp.handleReservationsTopUp(
           widget.state.selectedReservationsAccountId ??
               widget.state.accounts.first.id,

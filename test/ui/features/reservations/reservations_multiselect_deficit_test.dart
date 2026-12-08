@@ -1,9 +1,12 @@
 import 'package:bahonar_nut/core/auth/account_store.dart';
 import 'package:bahonar_nut/core/meal/local_meal_store.dart';
+import 'package:bahonar_nut/core/meal/meal_invariant.dart';
 import 'package:bahonar_nut/core/meal/models.dart';
 import 'package:bahonar_nut/core/shared/persian.dart';
 import 'package:bahonar_nut/core/shared/time.dart';
 import 'package:bahonar_nut/ui/app_state.dart';
+import 'package:bahonar_nut/ui/features/reservations/batch_booking_sheet.dart';
+import 'package:bahonar_nut/ui/features/reservations/reservation_table_model.dart';
 import 'package:bahonar_nut/ui/features/reservations/reservations_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -11,8 +14,10 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   // Sunday, 2026-10-18 12:00 UTC (15:30 portal-local).
+  // Monday (2026-10-19) cutoff is Saturday 17:00 -> locked.
   // Tuesday (2026-10-20) cutoff is Sunday 17:00 -> reservable.
   // Wednesday (2026-10-21) cutoff is Monday 17:00 -> reservable.
+  // Next Tuesday (2026-10-27) -> next week -> excluded from current week batch.
   final clock = FixedServerClock.now(DateTime.utc(2026, 10, 18, 12));
 
   Future<AppState> buildState({int initialBalance = 150000}) async {
@@ -41,10 +46,22 @@ void main() {
     );
   }
 
+  final monday = DateTime.utc(2026, 10, 19);
   final tuesday = DateTime.utc(2026, 10, 20);
   final wednesday = DateTime.utc(2026, 10, 21);
+  final thursday = DateTime.utc(2026, 10, 22);
+  final nextTuesday = DateTime.utc(2026, 10, 27);
 
   final testMenus = [
+    MealMenu(
+      date: monday,
+      slot: MealSlot.lunch,
+      halls: const [Hall(id: '1', name: 'سلف مرکزی')],
+      dishes: const [
+        MenuOption(id: '100', name: 'کباب کوبیده', priceRial: 300000),
+      ],
+      reservable: true,
+    ),
     MealMenu(
       date: tuesday,
       slot: MealSlot.lunch,
@@ -71,13 +88,48 @@ void main() {
       ],
       reservable: true,
     ),
+    MealMenu(
+      date: thursday,
+      slot: MealSlot.lunch,
+      halls: const [Hall(id: '1', name: 'سلف مرکزی')],
+      dishes: const [
+        MenuOption(id: '103', name: 'ماکارونی', priceRial: 180000),
+      ],
+      reservable: true,
+    ),
+    MealMenu(
+      date: nextTuesday,
+      slot: MealSlot.lunch,
+      halls: const [Hall(id: '1', name: 'سلف مرکزی')],
+      dishes: const [
+        MenuOption(id: '104', name: 'چلو جوجه کباب', priceRial: 350000),
+      ],
+      reservable: true,
+    ),
   ];
 
   testWidgets(
-    'ReservationsScreen multi-select computes total and detects deficit when balance is low',
+    'Tapping batch button opens BatchBookingSheet directly with only current week bookable meals and updates deficit on removal',
     (tester) async {
       final state = await buildState(initialBalance: 150000); // 15,000 Toman
+      final accountId = state.accounts.first.id;
+      // Thursday is already held, so it must NOT appear in batch bookable list.
+      state.mealStore.put(
+        StoredMeal(
+          accountId: accountId,
+          date: thursday,
+          slot: MealSlot.lunch,
+          source: MealSource.weeklyReservation,
+          capturedAt: DateTime.utc(2026, 10, 18),
+          optionId: '103',
+          dishName: 'ماکارونی',
+          hallName: 'سلف مرکزی',
+          priceRial: 180000,
+        ),
+      );
+
       int? capturedDeficit;
+      List<MealRow>? capturedPendingRows;
 
       await tester.pumpWidget(
         wrap(
@@ -87,53 +139,78 @@ void main() {
             menus: testMenus,
             onTopUp: (deficit, {pendingRows}) {
               capturedDeficit = deficit;
+              capturedPendingRows = pendingRows;
             },
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      // Tap multi-select icon
-      final selectToggle = find.byIcon(Icons.checklist_rtl);
-      expect(selectToggle, findsOneWidget);
-      await tester.tap(selectToggle);
+      // Tap batch reserve icon -> opens BatchBookingSheet directly
+      final batchBtn = find.byTooltip('رزرو گروهی');
+      expect(batchBtn, findsOneWidget);
+      await tester.tap(batchBtn);
       await tester.pumpAndSettle();
 
-      // Checkboxes should appear for the 2 bookable rows
-      final checkboxes = find.byType(Checkbox);
-      expect(checkboxes, findsNWidgets(2));
-
-      // Select the first meal (200,000 Rial) -> Balance is 150,000 Rial -> Deficit is 50,000 Rial (5,000 Toman)
-      await tester.tap(checkboxes.first);
-      await tester.pumpAndSettle();
-
+      expect(find.byType(BatchBookingSheet), findsOneWidget);
+      // Only Tuesday (200k) and Wednesday (250k) are bookable in the current week.
+      // Monday is locked, Thursday is held, and nextTuesday is in next week.
+      expect(find.text('رزرو دسته‌ای ۲ وعده'), findsOneWidget);
       expect(
-        find.text('کسری موجودی: ${formatTomanPersian(50000)}'),
-        findsOneWidget,
+        find.descendant(
+          of: find.byType(BatchBookingSheet),
+          matching: find.text('کباب کوبیده'),
+        ),
+        findsNothing,
       );
       expect(
-        find.text('شارژ حساب (${formatTomanPersian(50000)})'),
-        findsOneWidget,
+        find.descendant(
+          of: find.byType(BatchBookingSheet),
+          matching: find.text('ماکارونی'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(BatchBookingSheet),
+          matching: find.text('چلو جوجه کباب'),
+        ),
+        findsNothing,
       );
 
-      // Select second meal (250,000 Rial) -> Total 450,000 Rial -> Deficit is 300,000 Rial (30,000 Toman)
-      await tester.tap(checkboxes.at(1));
-      await tester.pumpAndSettle();
-
+      // Total 450,000 Rial - 150,000 Rial balance = 300,000 Rial deficit
       expect(
         find.text('کسری موجودی: ${formatTomanPersian(300000)}'),
         findsOneWidget,
       );
       expect(
-        find.text('شارژ حساب (${formatTomanPersian(300000)})'),
+        find.text('شارژ حساب (${formatTomanPersian(300000)}) و رزرو خودکار'),
         findsOneWidget,
       );
 
-      // Tap on increase balance button
-      await tester.tap(find.text('شارژ حساب (${formatTomanPersian(300000)})'));
+      // Remove Wednesday (250,000 Rial) from batch list -> remaining Tuesday (200,000 Rial) -> deficit 50,000 Rial
+      await tester.tap(find.byTooltip('حذف از لیست رزرو گروهی').last);
       await tester.pumpAndSettle();
 
-      expect(capturedDeficit, 300000);
+      expect(find.text('رزرو دسته‌ای ۱ وعده'), findsOneWidget);
+      expect(
+        find.text('کسری موجودی: ${formatTomanPersian(50000)}'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('شارژ حساب (${formatTomanPersian(50000)}) و رزرو خودکار'),
+        findsOneWidget,
+      );
+
+      // Tap top-up button and verify updated deficit and remaining row
+      await tester.tap(
+        find.text('شارژ حساب (${formatTomanPersian(50000)}) و رزرو خودکار'),
+      );
+      await tester.pumpAndSettle();
+
+      expect(capturedDeficit, 50000);
+      expect(capturedPendingRows, hasLength(1));
+      expect(capturedPendingRows!.single.date, tuesday);
     },
   );
 }

@@ -189,5 +189,148 @@ void main() {
       expect(find.text(toPersianDigits('84920')), findsOneWidget);
       expect(find.byIcon(Icons.copy), findsOneWidget);
     });
+
+    testWidgets(
+      'loads hall 2 dishes on demand, preserves dish choice by name, and submits hall 2 option id',
+      (tester) async {
+        const hall1Dishes = [
+          MenuOption(id: '64574', name: 'چلو اکبرجوجه', priceRial: 500000),
+          MenuOption(id: '64576', name: 'شوید پلو', priceRial: 350000),
+        ];
+        const hall2Dishes = [
+          MenuOption(id: '64639', name: 'چلو اکبرجوجه', priceRial: 500000),
+          MenuOption(id: '64641', name: 'شوید پلو', priceRial: 350000),
+        ];
+        final hall1OnlyMenu = MealMenu(
+          date: saturday,
+          slot: MealSlot.lunch,
+          halls: const [hallCentral, hallEng],
+          dishes: hall1Dishes,
+          optionsByHall: const {'1': hall1Dishes},
+          reservable: true,
+        );
+        final row = MealRow(
+          date: saturday,
+          slot: MealSlot.lunch,
+          dishName: 'شوید پلو',
+          hallName: hallCentral.name,
+          priceRial: 350000,
+          status: MealRowStatus.held,
+        );
+
+        MealOffering? submittedOffering;
+        var loadCount = 0;
+
+        await tester.pumpWidget(
+          wrap(
+            MealDetailSheet(
+              row: row,
+              menu: hall1OnlyMenu,
+              currentBalanceRial: 1000000,
+              onLoadHallOptions: (hallId) async {
+                loadCount++;
+                return hallId == '2' ? hall2Dishes : null;
+              },
+              onModify: (offering) async {
+                submittedOffering = offering;
+                return null;
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(find.text(hallEng.name));
+        await tester.tap(find.text(hallEng.name));
+        await tester.pumpAndSettle();
+
+        expect(loadCount, 1);
+        await tester.ensureVisible(find.text('ذخیره تغییرات'));
+        await tester.tap(find.text('ذخیره تغییرات'));
+        await tester.pumpAndSettle();
+
+        expect(submittedOffering, isNotNull);
+        expect(submittedOffering!.hall.id, '2');
+        expect(submittedOffering!.option.id, '64641');
+        expect(submittedOffering!.option.name, 'شوید پلو');
+      },
+    );
+
+    testWidgets(
+      'shows error and recovers on retry when hall load fails',
+      (tester) async {
+        const hall1Dishes = [
+          MenuOption(id: '64574', name: 'چلو اکبرجوجه', priceRial: 500000),
+          MenuOption(id: '64576', name: 'شوید پلو', priceRial: 350000),
+        ];
+        const hall2Dishes = [
+          MenuOption(id: '64639', name: 'چلو اکبرجوجه', priceRial: 500000),
+          MenuOption(id: '64641', name: 'شوید پلو', priceRial: 350000),
+        ];
+        final hall1OnlyMenu = MealMenu(
+          date: saturday,
+          slot: MealSlot.lunch,
+          halls: const [hallCentral, hallEng],
+          dishes: hall1Dishes,
+          optionsByHall: const {'1': hall1Dishes},
+          reservable: true,
+        );
+        final row = MealRow(
+          date: saturday,
+          slot: MealSlot.lunch,
+          dishName: 'شوید پلو',
+          hallName: hallCentral.name,
+          priceRial: 350000,
+          status: MealRowStatus.held,
+        );
+
+        var attempts = 0;
+        MealOffering? submittedOffering;
+
+        await tester.pumpWidget(
+          wrap(
+            MealDetailSheet(
+              row: row,
+              menu: hall1OnlyMenu,
+              currentBalanceRial: 1000000,
+              onLoadHallOptions: (hallId) async {
+                attempts++;
+                if (attempts == 1) {
+                  throw Exception('network error');
+                }
+                return hall2Dishes;
+              },
+              onModify: (offering) async {
+                submittedOffering = offering;
+                return null;
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(find.text(hallEng.name));
+        await tester.tap(find.text(hallEng.name));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text('خطا در دریافت لیست غذای این سلف. اتصال را بررسی کنید.'),
+          findsOneWidget,
+        );
+        expect(find.text('تلاش مجدد'), findsOneWidget);
+
+        await tester.ensureVisible(find.text('تلاش مجدد'));
+        await tester.tap(find.text('تلاش مجدد'));
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(find.text('ذخیره تغییرات'));
+        await tester.tap(find.text('ذخیره تغییرات'));
+        await tester.pumpAndSettle();
+
+        expect(submittedOffering, isNotNull);
+        expect(submittedOffering!.hall.id, '2');
+        expect(submittedOffering!.option.id, '64641');
+      },
+    );
   });
 }

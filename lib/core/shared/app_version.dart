@@ -4,10 +4,10 @@
 library;
 
 /// The current application semantic version.
-const String kAppVersion = '4.0.0';
+const String kAppVersion = '4.0.1';
 
 /// The current build number.
-const int kAppBuildNumber = 39;
+const int kAppBuildNumber = 40;
 
 /// The official GitHub repository URL.
 const String kGitHubRepoUrl = 'https://github.com/Ashekofteh/Selfiyar';

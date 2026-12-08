@@ -118,4 +118,141 @@ void main() {
       expect(find.text('افزایش موجودی'), findsNothing);
     },
   );
+
+  testWidgets(
+    'BookingSheet loads hall 2 dishes on demand, preserves dish choice by name, and submits hall 2 option id',
+    (tester) async {
+      const hallCentral = Hall(id: '1', name: 'مرکزی برادران');
+      const hallTech = Hall(id: '2', name: 'فنی برادران');
+      const hall1Dishes = [
+        MenuOption(id: '64574', name: 'چلو اکبرجوجه', priceRial: 500000),
+        MenuOption(id: '64576', name: 'شوید پلو', priceRial: 350000),
+      ];
+      const hall2Dishes = [
+        MenuOption(id: '64639', name: 'چلو اکبرجوجه', priceRial: 500000),
+        MenuOption(id: '64641', name: 'شوید پلو', priceRial: 350000),
+      ];
+
+      final hallMenu = MealMenu(
+        date: date,
+        slot: MealSlot.lunch,
+        halls: const [hallCentral, hallTech],
+        dishes: hall1Dishes,
+        optionsByHall: const {'1': hall1Dishes},
+        reservable: true,
+      );
+
+      MealOffering? bookedOffering;
+      var loadCalls = 0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BookingSheet(
+              menu: hallMenu,
+              currentBalanceRial: 1000000,
+              onLoadHallOptions: (hallId) async {
+                loadCalls++;
+                if (hallId == '2') return hall2Dishes;
+                return null;
+              },
+              onBook: (offering) async {
+                bookedOffering = offering;
+                return null;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Choose شوید پلو in hall 1
+      await tester.tap(find.text('شوید پلو'));
+      await tester.pumpAndSettle();
+
+      // Switch to فنی برادران
+      await tester.tap(find.text('فنی برادران'));
+      await tester.pumpAndSettle();
+
+      expect(loadCalls, 1);
+      expect(find.text('شوید پلو'), findsOneWidget);
+
+      await tester.tap(find.text('ثبت رزرو'));
+      await tester.pumpAndSettle();
+
+      expect(bookedOffering, isNotNull);
+      expect(bookedOffering!.hall.id, '2');
+      expect(bookedOffering!.option.id, '64641');
+      expect(bookedOffering!.option.name, 'شوید پلو');
+    },
+  );
+
+  testWidgets(
+    'BookingSheet shows error and recovers on retry when hall load fails',
+    (tester) async {
+      const hallCentral = Hall(id: '1', name: 'مرکزی برادران');
+      const hallTech = Hall(id: '2', name: 'فنی برادران');
+      const hall1Dishes = [
+        MenuOption(id: '64574', name: 'چلو اکبرجوجه', priceRial: 500000),
+      ];
+      const hall2Dishes = [
+        MenuOption(id: '64639', name: 'چلو اکبرجوجه', priceRial: 500000),
+      ];
+
+      final hallMenu = MealMenu(
+        date: date,
+        slot: MealSlot.lunch,
+        halls: const [hallCentral, hallTech],
+        dishes: hall1Dishes,
+        optionsByHall: const {'1': hall1Dishes},
+        reservable: true,
+      );
+
+      var attempts = 0;
+      MealOffering? bookedOffering;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BookingSheet(
+              menu: hallMenu,
+              currentBalanceRial: 1000000,
+              onLoadHallOptions: (hallId) async {
+                attempts++;
+                if (attempts == 1) {
+                  throw Exception('network error');
+                }
+                return hall2Dishes;
+              },
+              onBook: (offering) async {
+                bookedOffering = offering;
+                return null;
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('فنی برادران'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('خطا در دریافت لیست غذای این سلف. اتصال را بررسی کنید.'),
+        findsOneWidget,
+      );
+      expect(find.text('تلاش مجدد'), findsOneWidget);
+
+      await tester.tap(find.text('تلاش مجدد'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('چلو اکبرجوجه'), findsOneWidget);
+      await tester.tap(find.text('ثبت رزرو'));
+      await tester.pumpAndSettle();
+
+      expect(bookedOffering, isNotNull);
+      expect(bookedOffering!.hall.id, '2');
+      expect(bookedOffering!.option.id, '64639');
+    },
+  );
 }

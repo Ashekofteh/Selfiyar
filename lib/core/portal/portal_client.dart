@@ -110,6 +110,18 @@ abstract class PortalClient {
   /// [BookableMenus.partial] says when the horizon could not be read whole.
   Future<BookableMenus> fetchBookableMenus(Session session, {int days = 7});
 
+  /// Reads the dish options offered in [hallId] for each requested meal in
+  /// [meals].
+  ///
+  /// On `Reservation.aspx`, `drpFood` only renders options for the currently
+  /// selected hall in each row. Switching to another hall requires read-only
+  /// `drpSelf` postbacks to reveal that hall's real option IDs.
+  Future<Map<MealRef, List<MenuOption>>> fetchHallOptions(
+    Session session, {
+    required List<MealRef> meals,
+    required HallId hallId,
+  }) async => const {};
+
   Future<List<Reservation>> fetchReservations(Session session);
 
   /// The account's transaction history.

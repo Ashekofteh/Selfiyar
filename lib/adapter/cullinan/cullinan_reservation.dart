@@ -191,6 +191,132 @@ class CullinanReservation extends CullinanArea {
     return BookableMenus(dates: dates, menus: menus, partial: partial);
   }
 
+  /// Reads the dish options offered in [hallId] for each requested meal in
+  /// [meals], using read-only `drpSelf` postbacks (carrying no save button).
+  Future<Map<MealRef, List<MenuOption>>> fetchHallOptions(
+    Session session, {
+    required List<MealRef> meals,
+    required HallId hallId,
+  }) async {
+    if (meals.isEmpty) return const {};
+    applySession(session);
+
+    final uniqueMeals = <MealRef>[];
+    final seenRefs = <MealRef>{};
+    for (final meal in meals) {
+      if (seenRefs.add(meal)) uniqueMeals.add(meal);
+    }
+
+    final currentWeek = await transport.get(
+      session.account,
+      CullinanPaths.reservation,
+    );
+    CullinanForms.rejectIfBounced(currentWeek);
+    if (!CullinanForms.looksLikeReservationPage(currentWeek.body)) {
+      throw const PortalUnreachableException(
+        'صفحهٔ منوی هفتگی خوانده نشد.',
+      );
+    }
+
+    final currentMeals = <MealRef>[];
+    final otherMeals = <MealRef>[];
+    for (final meal in uniqueMeals) {
+      if (_weekCovers(currentWeek.body, meal.date)) {
+        currentMeals.add(meal);
+      } else {
+        otherMeals.add(meal);
+      }
+    }
+
+    final results = <MealRef, List<MenuOption>>{};
+
+    Future<TransportResponse> readWeek(
+      List<MealRef> weekMeals,
+      TransportResponse initialPage,
+    ) async {
+      var base = initialPage;
+      for (final ref in weekMeals) {
+        final existing = CullinanParser.renderedReservationRow(
+          base.body,
+          slot: ref.slot,
+          date: ref.date,
+        );
+        if (existing == null) continue;
+        if (existing.hall.id == hallId) {
+          results[ref] = existing.options;
+          continue;
+        }
+
+        final switchBody = CullinanParser.reservationHallSwitchBody(
+          base.body,
+          slot: ref.slot,
+          date: ref.date,
+          hallId: hallId,
+        );
+        if (switchBody == null) continue;
+
+        final switched = await transport.post(
+          session.account,
+          CullinanPaths.reservation,
+          body: switchBody,
+        );
+        CullinanForms.rejectIfBounced(switched);
+        if (!CullinanForms.looksLikeReservationPage(switched.body)) {
+          continue;
+        }
+
+        final page = _weekCovers(switched.body, ref.date)
+            ? switched
+            : await _weekPageFor(session, switched, ref.date);
+        if (!CullinanForms.looksLikeReservationPage(page.body)) {
+          continue;
+        }
+
+        final rendered = CullinanParser.renderedReservationRow(
+          page.body,
+          slot: ref.slot,
+          date: ref.date,
+        );
+        if (rendered != null && rendered.hall.id == hallId) {
+          results[ref] = rendered.options;
+          base = page;
+        } else if (_weekCovers(page.body, ref.date) &&
+            hiddenFieldValue(page.body, '__VIEWSTATE').isNotEmpty) {
+          base = page;
+        }
+      }
+      return base;
+    }
+
+    var latestPage = currentWeek;
+    if (currentMeals.isNotEmpty) {
+      latestPage = await readWeek(currentMeals, currentWeek);
+    }
+
+    if (otherMeals.isNotEmpty) {
+      final remaining = List<MealRef>.from(otherMeals);
+      while (remaining.isNotEmpty) {
+        final first = remaining.removeAt(0);
+        final group = <MealRef>[first];
+        final weekPage = await _weekPageFor(session, latestPage, first.date);
+        if (!CullinanForms.looksLikeReservationPage(weekPage.body) ||
+            !_weekCovers(weekPage.body, first.date)) {
+          continue;
+        }
+        remaining.removeWhere((m) {
+          if (_weekCovers(weekPage.body, m.date)) {
+            group.add(m);
+            return true;
+          }
+          return false;
+        });
+        latestPage = await readWeek(group, weekPage);
+      }
+    }
+
+    return results;
+  }
+
   /// The identity of a menu entry: a (date, slot) pair.
   ///
   /// A day serves **three** meals, so the date alone is not an identity — a
@@ -881,77 +1007,104 @@ class CullinanReservation extends CullinanArea {
 
       final slots = [MealSlot.breakfast, MealSlot.lunch, MealSlot.dinner];
       for (final slot in slots) {
-        final requestedForSlot = weekOfferings
+        var remainingForSlot = weekOfferings
             .where((o) => o.slot == slot)
             .toList();
-        if (requestedForSlot.isEmpty) continue;
-
-        if (!_canPostFor(
-          base.body,
-          requestedForSlot,
-          slot,
-          requiredHeld: posted,
-        )) {
-          // A write is answered with the server's default week, so a
-          // next-week write response is one navigation post away from the
-          // form the next slot needs. A page that still is not the complete
-          // form after that navigation is read from a fresh GET.
-          final page = await _weekPageFor(session, base, sampleDate);
-          if (_canPostFor(
-            page.body,
-            requestedForSlot,
+        while (remainingForSlot.isNotEmpty) {
+          if (!_canPostFor(
+            base.body,
+            remainingForSlot,
             slot,
             requiredHeld: posted,
           )) {
-            base = page;
-          } else {
-            final reread = await _readWeekFor(session, sampleDate);
-            if (!_canPostFor(
-              reread.body,
-              requestedForSlot,
+            // A write is answered with the server's default week, so a
+            // next-week write response is one navigation post away from the
+            // form the next slot needs. A page that still is not the complete
+            // form after that navigation is read from a fresh GET.
+            final page = await _weekPageFor(session, base, sampleDate);
+            if (_canPostFor(
+              page.body,
+              remainingForSlot,
               slot,
               requiredHeld: posted,
             )) {
-              throw const PortalUnreachableException(
-                'فرم رزرو کامل نبود؛ برای جلوگیری از لغو رزروهای دیگر، '
-                'نوشتن انجام نشد.',
-              );
+              base = page;
+            } else {
+              final reread = await _readWeekFor(session, sampleDate);
+              if (!_canPostFor(
+                reread.body,
+                remainingForSlot,
+                slot,
+                requiredHeld: posted,
+              )) {
+                throw const PortalUnreachableException(
+                  'فرم رزرو کامل نبود؛ برای جلوگیری از لغو رزروهای دیگر، '
+                  'نوشتن انجام نشد.',
+                );
+              }
+              base = reread;
             }
-            base = reread;
           }
-        }
 
-        // Each target row must be rendered for the hall it names, and must
-        // actually offer the requested dish. A pair the page does not offer is
-        // dropped rather than posted: the portal would silently save that
-        // hall's first option instead (C3). Dropped offerings are simply not
-        // confirmed, so the service reports them as failures.
-        final offeringsForSlot = <MealOffering>[];
-        for (final offering in requestedForSlot) {
-          final ensured = await _ensureOfferingRendered(session, base, offering);
-          if (ensured == null) {
-            rejected.add(offering);
-            continue;
+          // Each target row must be rendered for the hall it names, and must
+          // actually offer the requested dish. A pair the page does not offer is
+          // dropped rather than posted: the portal would silently save that
+          // hall's first option instead (C3). Dropped offerings are simply not
+          // confirmed, so the service reports them as failures.
+          final ensuredOfferings = <MealOffering>[];
+          for (final offering in remainingForSlot) {
+            final ensured = await _ensureOfferingRendered(session, base, offering);
+            if (ensured == null) {
+              rejected.add(offering);
+              continue;
+            }
+            base = ensured;
+            ensuredOfferings.add(offering);
           }
-          base = ensured;
-          offeringsForSlot.add(offering);
-        }
-        if (offeringsForSlot.isEmpty) continue;
+          if (ensuredOfferings.isEmpty) break;
 
-        final body = _batchReservationFormBody(
-          base.body,
-          offeringsForSlot,
-          slot,
-        );
-        final response = await transport.post(
-          session.account,
-          CullinanPaths.reservation,
-          body: body,
-        );
-        CullinanForms.rejectIfBounced(response);
-        base = response;
-        posted.addAll(offeringsForSlot);
-        accepted.addAll(offeringsForSlot);
+          // Verify on the final form that every ensured row still holds its
+          // requested hall and option ID. If switching a later row caused the
+          // server to rebind the grid and reset an earlier row, defer that
+          // earlier row to the next pass rather than posting mismatched IDs.
+          final readyNow = <MealOffering>[];
+          final deferred = <MealOffering>[];
+          for (final offering in ensuredOfferings) {
+            final rendered = CullinanParser.renderedReservationRow(
+              base.body,
+              slot: offering.slot,
+              date: offering.date,
+            );
+            final isReady = rendered != null &&
+                rendered.hall.id == offering.hall.id &&
+                rendered.options.any((o) => o.id == offering.option.id);
+            if (isReady) {
+              readyNow.add(offering);
+            } else {
+              deferred.add(offering);
+            }
+          }
+          if (readyNow.isEmpty) {
+            rejected.addAll(deferred);
+            break;
+          }
+
+          final body = _batchReservationFormBody(
+            base.body,
+            readyNow,
+            slot,
+          );
+          final response = await transport.post(
+            session.account,
+            CullinanPaths.reservation,
+            body: body,
+          );
+          CullinanForms.rejectIfBounced(response);
+          base = response;
+          posted.addAll(readyNow);
+          accepted.addAll(readyNow);
+          remainingForSlot = deferred;
+        }
       }
 
       var confirmation = await _weekPageFor(session, base, sampleDate);

@@ -20,6 +20,8 @@
 /// student and a double booking they cannot undo.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../core/hunt/hunt_notify.dart' show mealSlotPersian;
@@ -33,6 +35,7 @@ class BookingSheet extends StatefulWidget {
     super.key,
     required this.menu,
     required this.onBook,
+    this.onLoadHallOptions,
     this.accountName,
     this.currentBalanceRial,
     this.onTopUp,
@@ -48,6 +51,9 @@ class BookingSheet extends StatefulWidget {
 
   /// Books the chosen offering. Returns the message to show, or null.
   final Future<String?> Function(MealOffering offering) onBook;
+
+  /// Loads dish options for [hallId] on demand when missing from [menu].
+  final Future<List<MenuOption>?> Function(HallId hallId)? onLoadHallOptions;
 
   /// The account's current balance in Rial, for deficit detection.
   final int? currentBalanceRial;
@@ -66,6 +72,7 @@ class BookingSheet extends StatefulWidget {
     BuildContext context, {
     required MealMenu menu,
     required Future<String?> Function(MealOffering offering) onBook,
+    Future<List<MenuOption>?> Function(HallId hallId)? onLoadHallOptions,
     String? accountName,
     int? currentBalanceRial,
     void Function(int deficitRial, MealOffering? offering)? onTopUp,
@@ -78,6 +85,7 @@ class BookingSheet extends StatefulWidget {
       builder: (_) => BookingSheet(
         menu: menu,
         onBook: onBook,
+        onLoadHallOptions: onLoadHallOptions,
         accountName: accountName,
         currentBalanceRial: currentBalanceRial,
         onTopUp: onTopUp,
@@ -90,9 +98,14 @@ class BookingSheet extends StatefulWidget {
 }
 
 class _BookingSheetState extends State<BookingSheet> {
+  late MealMenu _menu = widget.menu;
   OptionId? _dish;
   HallId? _hall;
+  String? _preferredDishKey;
   bool _busy = false;
+  bool _loadingHall = false;
+  String? _hallLoadError;
+  int _hallLoadGeneration = 0;
   String? _error;
 
   /// The dishes of the currently selected hall.
@@ -103,24 +116,93 @@ class _BookingSheetState extends State<BookingSheet> {
   /// is empty in that case, which is honest — the sheet then says the list was
   /// not read instead of sending an id that means something else.
   List<MenuOption> get _dishes {
-    final menu = widget.menu;
+    final menu = _menu;
     final hall = _hall;
     if (hall == null) return menu.dishes;
     return menu.dishesForHall(hall);
   }
 
+  bool _needsHallLoad(HallId hallId) =>
+      _menu.hasHallOptions && !_menu.optionsByHall.containsKey(hallId);
+
+  void _reconcileDishForCurrentHall() {
+    final dishes = _dishes;
+    if (dishes.isEmpty) {
+      _dish = null;
+      return;
+    }
+    if (_dish != null && dishes.any((d) => d.id == _dish)) {
+      return;
+    }
+    if (_preferredDishKey != null) {
+      for (final d in dishes) {
+        if (d.dishKey == _preferredDishKey) {
+          _dish = d.id;
+          return;
+        }
+      }
+    }
+    if (dishes.length == 1) {
+      _dish = dishes.first.id;
+      _preferredDishKey = dishes.first.dishKey;
+    } else {
+      _dish = null;
+    }
+  }
+
+  Future<void> _fetchHallOptions(HallId hallId, int generation) async {
+    final loader = widget.onLoadHallOptions;
+    if (loader == null) return;
+    try {
+      final options = await loader(hallId);
+      if (!mounted) return;
+      setState(() {
+        if (options != null) {
+          _menu = MealMenu(
+            date: _menu.date,
+            slot: _menu.slot,
+            halls: _menu.halls,
+            dishes: _menu.dishes,
+            reservable: _menu.reservable,
+            optionsByHall: {..._menu.optionsByHall, hallId: options},
+          );
+        }
+        if (_hallLoadGeneration != generation) return;
+        _loadingHall = false;
+        if (options == null) {
+          _hallLoadError =
+              'لیست غذای این سلف دریافت نشد. دوباره تلاش کنید.';
+        } else {
+          _hallLoadError = null;
+          if (_hall == hallId) {
+            _reconcileDishForCurrentHall();
+          }
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        if (_hallLoadGeneration != generation) return;
+        _loadingHall = false;
+        _hallLoadError =
+            'خطا در دریافت لیست غذای این سلف. اتصال را بررسی کنید.';
+      });
+    }
+  }
+
   @override
   void initState() {
     super.initState();
-    final defaultHallId = widget.menu.optionsByHall.keys.firstOrNull;
+    final defaultHallId = _menu.optionsByHall.keys.firstOrNull;
     if (defaultHallId != null &&
-        widget.menu.halls.any((h) => h.id == defaultHallId)) {
+        _menu.halls.any((h) => h.id == defaultHallId)) {
       _hall = defaultHallId;
-    } else if (widget.menu.halls.isNotEmpty) {
-      _hall = widget.menu.halls.first.id;
+    } else if (_menu.halls.isNotEmpty) {
+      _hall = _menu.halls.first.id;
     }
     if (_dishes.length == 1) {
       _dish = _dishes.first.id;
+      _preferredDishKey = _dishes.first.dishKey;
     }
   }
 
@@ -141,26 +223,26 @@ class _BookingSheetState extends State<BookingSheet> {
       (d) => d?.id == _dish,
       orElse: () => null,
     );
-    if (dish == null || widget.menu.halls.isEmpty) return null;
+    if (dish == null || _menu.halls.isEmpty) return null;
     final hall = _hall == null
-        ? widget.menu.halls.first
-        : widget.menu.halls.firstWhere(
+        ? _menu.halls.first
+        : _menu.halls.firstWhere(
             (h) => h.id == _hall,
-            orElse: () => widget.menu.halls.first,
+            orElse: () => _menu.halls.first,
           );
     return MealOffering(
-      date: widget.menu.date,
-      slot: widget.menu.slot,
+      date: _menu.date,
+      slot: _menu.slot,
       hall: hall,
       option: dish,
-      reservable: widget.menu.reservable,
+      reservable: _menu.reservable,
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final menu = widget.menu;
+    final menu = _menu;
 
     return SafeArea(
       child: Padding(
@@ -263,7 +345,33 @@ class _BookingSheetState extends State<BookingSheet> {
                 _Dishes(
                   dishes: _dishes,
                   selected: _dish,
-                  onChanged: (id) => setState(() => _dish = id),
+                  loading: _loadingHall,
+                  loadError: _hallLoadError,
+                  hallLoadedEmpty:
+                      _hall != null &&
+                      menu.hasHallOptions &&
+                      menu.optionsByHall.containsKey(_hall!) &&
+                      _dishes.isEmpty,
+                  onRetry: (_hall != null && widget.onLoadHallOptions != null)
+                      ? () {
+                          final hallId = _hall!;
+                          final generation = ++_hallLoadGeneration;
+                          setState(() {
+                            _loadingHall = true;
+                            _hallLoadError = null;
+                          });
+                          unawaited(_fetchHallOptions(hallId, generation));
+                        }
+                      : null,
+                  onChanged: (id) => setState(() {
+                    _dish = id;
+                    for (final d in _dishes) {
+                      if (d.id == id) {
+                        _preferredDishKey = d.dishKey;
+                        break;
+                      }
+                    }
+                  }),
                 ),
 
                 if (_deficitRial != null) ...[
@@ -317,22 +425,35 @@ class _BookingSheetState extends State<BookingSheet> {
                     halls: menu.halls,
                     selected: _hall,
                     onChanged: (id) {
+                      if (_hall == id &&
+                          !_loadingHall &&
+                          _hallLoadError == null) {
+                        return;
+                      }
+                      final generation = ++_hallLoadGeneration;
                       setState(() {
+                        if (_dish != null) {
+                          for (final d in _dishes) {
+                            if (d.id == _dish) {
+                              _preferredDishKey = d.dishKey;
+                              break;
+                            }
+                          }
+                        }
                         _hall = id;
-                        // The new hall's dish ids are its own. Keep the
-                        // previous choice only when this hall lists it;
-                        // otherwise fall back to a single dish or none — never
-                        // to the previous hall's id (C3).
-                        final dishes = menu.dishesForHall(id);
-                        if (_dish != null &&
-                            dishes.any((d) => d.id == _dish)) {
-                          // Still valid for this hall.
-                        } else if (dishes.length == 1) {
-                          _dish = dishes.first.id;
-                        } else {
+                        _hallLoadError = null;
+                        if (_needsHallLoad(id)) {
                           _dish = null;
+                          _loadingHall = widget.onLoadHallOptions != null;
+                        } else {
+                          _loadingHall = false;
+                          _reconcileDishForCurrentHall();
                         }
                       });
+                      if (_needsHallLoad(id) &&
+                          widget.onLoadHallOptions != null) {
+                        unawaited(_fetchHallOptions(id, generation));
+                      }
                     },
                   ),
                 ],
@@ -341,7 +462,8 @@ class _BookingSheetState extends State<BookingSheet> {
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton.icon(
-                    onPressed: _dish == null || _busy ? null : _book,
+                    onPressed:
+                        _dish == null || _busy || _loadingHall ? null : _book,
                     icon: Icon(_busy ? Icons.hourglass_empty : Icons.check),
                     label: Text(_busy ? 'در حال ثبت' : 'ثبت رزرو'),
                   ),
@@ -356,7 +478,7 @@ class _BookingSheetState extends State<BookingSheet> {
 
   /// Books the chosen dish and hall.
   Future<void> _book() async {
-    final menu = widget.menu;
+    final menu = _menu;
     final dishId = _dish;
     if (dishId == null) return;
 
@@ -450,11 +572,19 @@ class _Dishes extends StatelessWidget {
     required this.dishes,
     required this.selected,
     required this.onChanged,
+    this.loading = false,
+    this.loadError,
+    this.hallLoadedEmpty = false,
+    this.onRetry,
   });
 
   final List<MenuOption> dishes;
   final OptionId? selected;
   final void Function(OptionId) onChanged;
+  final bool loading;
+  final String? loadError;
+  final bool hallLoadedEmpty;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -465,7 +595,68 @@ class _Dishes extends StatelessWidget {
       children: [
         Text('غذا', style: theme.textTheme.bodyMedium),
         const SizedBox(height: 8),
-        if (dishes.isEmpty)
+        if (loading)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerHighest.withValues(
+                alpha: 0.5,
+              ),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'در حال دریافت لیست غذای این سلف...',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else if (loadError != null)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.errorContainer.withValues(alpha: 0.5),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: 18,
+                  color: theme.colorScheme.error,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    loadError!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onErrorContainer,
+                    ),
+                  ),
+                ),
+                if (onRetry != null)
+                  TextButton(
+                    onPressed: onRetry,
+                    child: const Text('تلاش مجدد'),
+                  ),
+              ],
+            ),
+          )
+        else if (dishes.isEmpty)
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -476,7 +667,9 @@ class _Dishes extends StatelessWidget {
               borderRadius: BorderRadius.circular(10),
             ),
             child: Text(
-              'لیست غذای این سلف خوانده نشده است. سلف دیگری انتخاب کنید.',
+              hallLoadedEmpty
+                  ? 'برای این وعده در این سلف غذایی تعریف نشده است.'
+                  : 'لیست غذای این سلف خوانده نشده است. سلف دیگری انتخاب کنید.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),

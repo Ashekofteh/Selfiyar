@@ -8,6 +8,7 @@ import 'package:bahonar_nut/platform/platform_bridge.dart';
 import 'package:bahonar_nut/platform/platform_services.dart';
 import 'package:bahonar_nut/ui/app_state.dart';
 import 'package:bahonar_nut/ui/shell/home_shell.dart';
+import 'package:bahonar_nut/ui/features/reservations/batch_booking_sheet.dart';
 import 'package:bahonar_nut/ui/features/reservations/booking_sheet.dart';
 
 import '../../helpers/portal_stubs.dart' show FakePortalClient;
@@ -203,6 +204,123 @@ void main() {
       reason: 'the sheet must name the dish on offer',
     );
   });
+
+  testWidgets(
+    'BatchBookingSheet loads Hall 2 options through HomeShell and persists them into menuStore',
+    (tester) async {
+      final mealDate = DateTime.utc(2026, 10, 22);
+      const hallCentral = Hall(id: '1', name: 'مرکزی برادران');
+      const hallTech = Hall(id: '2', name: 'فنی برادران');
+      const hall1Dishes = [
+        MenuOption(id: '64574', name: 'چلو اکبرجوجه', priceRial: 500000),
+        MenuOption(id: '64576', name: 'شوید پلو', priceRial: 350000),
+      ];
+      const hall2Dishes = [
+        MenuOption(id: '64639', name: 'چلو اکبرجوجه', priceRial: 500000),
+        MenuOption(id: '64641', name: 'شوید پلو', priceRial: 350000),
+      ];
+      final multiHallMenu = MealMenu(
+        date: mealDate,
+        slot: MealSlot.lunch,
+        halls: const [hallCentral, hallTech],
+        dishes: hall1Dishes,
+        optionsByHall: const {'1': hall1Dishes},
+        reservable: true,
+      );
+
+      late AppServices wiredServices;
+      portal = _FakePortalClient(
+        menus: [multiHallMenu],
+        bookableDays: bookableDays,
+      );
+      final fetchedRequests = <(List<MealRef>, HallId)>[];
+      portal.onFetchHallOptions = (meals, hallId) async {
+        fetchedRequests.add((meals, hallId));
+        return {
+          for (final m in meals) m: hall2Dishes,
+        };
+      };
+
+      state = AppState(
+        accountStore: InMemoryAccountStore(),
+        reminderConfigStore: InMemoryReminderConfigStore(),
+        huntConfigStore: InMemoryHuntConfigStore(),
+      );
+      await state.upsertAccount(studentId: '400123456');
+      await state.load();
+      state.selectHuntAccount(state.accounts.first.id);
+      await state.saveHuntConfig(
+        HuntConfig(
+          targetDate: mealDate,
+          targetSlot: MealSlot.lunch,
+        ),
+      );
+
+      wiredServices = AppServices(
+        bridge: PlatformBridge(),
+        client: portal,
+        sessions: SessionManager(
+          client: portal,
+          store: MemorySessionStore(),
+          solver: NoSolver(),
+          clock: syncedClock,
+        ),
+        credentialStore: MemorySecureStore(),
+        plainStore: MemoryPlainStore(),
+        clock: syncedClock,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('fa', 'IR'),
+          supportedLocales: const [Locale('fa', 'IR')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: HomeShell(state: state, services: wiredServices),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await openTable(tester);
+
+      await tester.tap(find.byTooltip('رزرو گروهی'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BatchBookingSheet), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(ChoiceChip, 'فنی برادران'));
+      await tester.pumpAndSettle();
+
+      expect(fetchedRequests, hasLength(1));
+      expect(fetchedRequests.single.$2, '2');
+      expect(
+        fetchedRequests.single.$1,
+        [MealRef(date: mealDate, slot: MealSlot.lunch)],
+      );
+
+      expect(
+        find.descendant(
+          of: find.byType(BatchBookingSheet),
+          matching: find.text('شوید پلو'),
+        ),
+        findsOneWidget,
+      );
+
+      final persisted = wiredServices.menuStore.store.find(
+        mealDate,
+        MealSlot.lunch,
+        accountId: state.accounts.first.id,
+      );
+      expect(persisted, isNotNull);
+      expect(persisted!.dishesForHall('2').map((d) => d.id), ['64639', '64641']);
+    },
+  );
 }
 
 /// A portal that serves a fixed menu, and counts the reads.

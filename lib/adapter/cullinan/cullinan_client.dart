@@ -208,6 +208,16 @@ class CullinanClient implements PortalClient {
       );
 
   @override
+  Future<Map<MealRef, List<MenuOption>>> fetchHallOptions(
+    Session session, {
+    required List<MealRef> meals,
+    required HallId hallId,
+  }) => _withMessageUnlock(
+    session,
+    () => reservation.fetchHallOptions(session, meals: meals, hallId: hallId),
+  );
+
+  @override
   Future<List<Reservation>> fetchReservations(Session session) =>
       _withMessageUnlock(
         session,

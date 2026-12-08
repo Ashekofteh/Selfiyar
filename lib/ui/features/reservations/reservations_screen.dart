@@ -45,6 +45,7 @@ class ReservationsScreen extends StatefulWidget {
     this.onMealDetails,
     this.onBatchBook,
     this.onBatchBookOfferings,
+    this.onLoadHallOptions,
     this.onTopUp,
     this.onTopUpOfferings,
     this.onRefresh,
@@ -96,6 +97,13 @@ class ReservationsScreen extends StatefulWidget {
   /// Books multiple offerings with student-chosen dishes and halls.
   final Future<dynamic> Function(List<MealOffering> offerings)?
   onBatchBookOfferings;
+
+  /// Loads dish options for [meals] in [hallId] on demand when missing.
+  final Future<Map<MealRef, List<MenuOption>>> Function(
+    List<MealRef> meals,
+    HallId hallId,
+  )?
+  onLoadHallOptions;
 
   /// Directs student to increase balance when deficit is detected.
   final void Function(int deficitRial, {List<MealRow>? pendingRows})? onTopUp;
@@ -200,33 +208,6 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
     }
   }
 
-  final Map<AccountId, bool> _selectionModes = {};
-  final Map<AccountId, Map<String, MealRow>> _selectedRowsPerAccount = {};
-
-  bool _isSelectionModeFor(AccountId accountId) =>
-      _selectionModes[accountId] ?? false;
-
-  Map<String, MealRow> _selectedRowsFor(AccountId accountId) =>
-      _selectedRowsPerAccount.putIfAbsent(accountId, () => <String, MealRow>{});
-
-  void _toggleSelect(AccountId accountId, MealRow row) {
-    final key =
-        '${row.date.year}-${row.date.month}-${row.date.day}|${row.slot.name}';
-    final rows = _selectedRowsFor(accountId);
-    setState(() {
-      if (rows.containsKey(key)) {
-        rows.remove(key);
-      } else {
-        rows[key] = row;
-      }
-    });
-  }
-
-  void _clearSelectionFor(AccountId accountId) {
-    _selectionModes[accountId] = false;
-    _selectedRowsPerAccount[accountId]?.clear();
-  }
-
   DateTime _currentSaturday() {
     final now = widget.clock != null && widget.clock!.isSynced
         ? widget.clock!.portalTodayUtc
@@ -258,6 +239,58 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
 
   void _resetToCurrentWeek() {
     _setWeekOffset(0);
+  }
+
+  String _rowKey(DateTime date, MealSlot slot) =>
+      '${date.year}-${date.month}-${date.day}|${slot.name}';
+
+  void _openBatchBookingSheet({
+    required BuildContext context,
+    required SavedAccount account,
+    required AccountId accountId,
+    required List<MealMenu> accountMenus,
+    required List<MealRow> bookableRows,
+  }) {
+    unawaited(
+      BatchBookingSheet.show(
+        context,
+        menus: accountMenus,
+        selectedRows: bookableRows,
+        accountName: account.resolvedName,
+        currentBalanceRial: widget.state.balanceFor(accountId),
+        onLoadHallOptions: widget.onLoadHallOptions,
+        onConfirm: (offerings) async {
+          if (widget.onBatchBookOfferings != null) {
+            await widget.onBatchBookOfferings!(offerings);
+          } else if (widget.onBatchBook != null) {
+            final selectedKeys = offerings
+                .map((o) => _rowKey(o.date, o.slot))
+                .toSet();
+            final remainingRows = bookableRows
+                .where((r) => selectedKeys.contains(_rowKey(r.date, r.slot)))
+                .toList();
+            await widget.onBatchBook!(remainingRows);
+          } else {
+            for (final off in offerings) {
+              widget.onBook?.call(off.date, off.slot);
+            }
+          }
+        },
+        onTopUp: (deficit, offerings) {
+          if (widget.onTopUpOfferings != null) {
+            widget.onTopUpOfferings!(deficit, offerings);
+          } else {
+            final selectedKeys = offerings
+                .map((o) => _rowKey(o.date, o.slot))
+                .toSet();
+            final remainingRows = bookableRows
+                .where((r) => selectedKeys.contains(_rowKey(r.date, r.slot)))
+                .toList();
+            widget.onTopUp?.call(deficit, pendingRows: remainingRows);
+          }
+        },
+      ),
+    );
   }
 
   @override
@@ -315,30 +348,29 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
 
         final selectedSat = _selectedSaturday();
         final weekRows = filterRowsForWeek(allRows, selectedSat);
+        final bookableWeekRows = weekRows
+            .where((r) => r.status == MealRowStatus.bookable)
+            .toList();
 
         return Scaffold(
           appBar: AppBar(
             title: const Text('رزروها'),
             actions: [
-              if (weekRows.any((r) => r.status == MealRowStatus.bookable) ||
-                  _isSelectionModeFor(accountId))
+              if (bookableWeekRows.isNotEmpty)
                 IconButton(
-                  icon: Icon(
-                    _isSelectionModeFor(accountId)
-                        ? Icons.close
-                        : Icons.checklist_rtl,
-                  ),
-                  tooltip: _isSelectionModeFor(accountId)
-                      ? 'انصراف از انتخاب چندگانه'
-                      : 'انتخاب چند وعده',
+                  icon: const Icon(Icons.checklist_rtl),
+                  tooltip: 'رزرو گروهی',
                   onPressed: () {
-                    setState(() {
-                      final current = _selectionModes[accountId] ?? false;
-                      _selectionModes[accountId] = !current;
-                      if (current) {
-                        _selectedRowsPerAccount[accountId]?.clear();
-                      }
-                    });
+                    final account = accounts.firstWhere(
+                      (a) => a.id == accountId,
+                    );
+                    _openBatchBookingSheet(
+                      context: context,
+                      account: account,
+                      accountId: accountId,
+                      accountMenus: accountMenus,
+                      bookableRows: bookableWeekRows,
+                    );
                   },
                 ),
               if (widget.onRefresh != null)
@@ -356,8 +388,6 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
                   accounts: accounts,
                   activeId: accountId,
                   balanceFor: (id) => widget.state.balanceFor(id),
-                  selectedCountFor: (id) =>
-                      _selectedRowsPerAccount[id]?.length ?? 0,
                   onChanged: (id) {
                     widget.state.selectReservationsAccount(id);
                     widget.onAccountChanged?.call(id);
@@ -461,9 +491,6 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
                             )
                       : null,
                   onMealDetails: widget.onMealDetails,
-                  selectionMode: _isSelectionModeFor(accountId),
-                  selectedKeys: _selectedRowsFor(accountId).keys.toSet(),
-                  onToggleSelect: (row) => _toggleSelect(accountId, row),
                   emptyAction:
                       (accountMenus.isEmpty && widget.onRefresh != null)
                       ? Padding(
@@ -479,77 +506,6 @@ class _ReservationsScreenState extends State<ReservationsScreen> {
                       : null,
                 ),
               ),
-              if (_isSelectionModeFor(accountId) &&
-                  _selectedRowsFor(accountId).isNotEmpty)
-                _MultiSelectSummaryBar(
-                  selectedCount: _selectedRowsFor(accountId).length,
-                  totalPriceRial: _selectedRowsFor(accountId).values
-                      .fold<int>(0, (sum, r) => sum + (r.priceRial ?? 0)),
-                  balanceRial: widget.state.balanceFor(accountId) ?? 0,
-                  onTopUp: (deficit) {
-                    final rows = _selectedRowsFor(accountId).values.toList();
-                    widget.onTopUp?.call(deficit, pendingRows: rows);
-                    if (mounted) {
-                      setState(() {
-                        _clearSelectionFor(accountId);
-                      });
-                    }
-                  },
-                  onConfirmReserve: () {
-                    final account = accounts.firstWhere(
-                      (a) => a.id == accountId,
-                    );
-                    final rowsToBook = _selectedRowsFor(accountId).values
-                        .toList();
-                    // The sheet's own completion is not this callback's
-                    // business; the booking result arrives via onConfirm.
-                    unawaited(
-                      BatchBookingSheet.show(
-                        context,
-                        menus: accountMenus,
-                        selectedRows: rowsToBook,
-                        accountName: account.resolvedName,
-                        currentBalanceRial: widget.state.balanceFor(accountId),
-                        onConfirm: (offerings) async {
-                          dynamic result;
-                          if (widget.onBatchBookOfferings != null) {
-                            result = await widget.onBatchBookOfferings!(
-                              offerings,
-                            );
-                          } else if (widget.onBatchBook != null) {
-                            result = await widget.onBatchBook!(rowsToBook);
-                          } else {
-                            for (final off in offerings) {
-                              widget.onBook?.call(off.date, off.slot);
-                            }
-                            result = true;
-                          }
-                          final failed = result is bool && !result;
-                          if (mounted && !failed) {
-                            setState(() {
-                              _clearSelectionFor(accountId);
-                            });
-                          }
-                        },
-                        onTopUp: (deficit, offerings) {
-                          if (widget.onTopUpOfferings != null) {
-                            widget.onTopUpOfferings!(deficit, offerings);
-                          } else {
-                            widget.onTopUp?.call(
-                              deficit,
-                              pendingRows: rowsToBook,
-                            );
-                          }
-                          if (mounted) {
-                            setState(() {
-                              _clearSelectionFor(accountId);
-                            });
-                          }
-                        },
-                      ),
-                    );
-                  },
-                ),
             ],
           ),
         );
@@ -679,14 +635,12 @@ class _AccountPicker extends StatelessWidget {
     required this.activeId,
     required this.onChanged,
     this.balanceFor,
-    this.selectedCountFor,
   });
 
   final List<SavedAccount> accounts;
   final AccountId activeId;
   final void Function(AccountId) onChanged;
   final int? Function(AccountId)? balanceFor;
-  final int Function(AccountId)? selectedCountFor;
 
   @override
   Widget build(BuildContext context) {
@@ -726,14 +680,10 @@ class _AccountPicker extends StatelessWidget {
                     padding: const EdgeInsets.only(left: 8),
                     child: Builder(
                       builder: (context) {
-                        final count = selectedCountFor?.call(account.id) ?? 0;
-                        final countBadge = count > 0
-                            ? ' (${toPersianDigits(count)})'
-                            : '';
                         final balance = balanceFor?.call(account.id);
                         final labelText = balance != null
-                            ? '${account.resolvedName}$countBadge • ${formatTomanPersian(balance)}'
-                            : '${account.resolvedName}$countBadge';
+                            ? '${account.resolvedName} • ${formatTomanPersian(balance)}'
+                            : account.resolvedName;
 
                         return ChoiceChip(
                           avatar: CircleAvatar(
@@ -768,160 +718,6 @@ class _AccountPicker extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// Persistent bottom summary when multiple meals are selected for reservation.
-class _MultiSelectSummaryBar extends StatelessWidget {
-  const _MultiSelectSummaryBar({
-    required this.selectedCount,
-    required this.totalPriceRial,
-    required this.balanceRial,
-    this.onTopUp,
-    required this.onConfirmReserve,
-  });
-
-  final int selectedCount;
-  final int totalPriceRial;
-  final int balanceRial;
-  final void Function(int deficitRial)? onTopUp;
-  final VoidCallback onConfirmReserve;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final deficitRial = totalPriceRial - balanceRial;
-    final hasDeficit = deficitRial > 0;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHigh,
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            offset: const Offset(0, -2),
-            blurRadius: 8,
-          ),
-        ],
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  '${toPersianDigits(selectedCount)} وعده انتخاب شده',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                Text(
-                  'مجموع: ${formatTomanPersian(totalPriceRial)}',
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: theme.colorScheme.primary,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(
-                  'موجودی حساب:',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                Text(
-                  formatTomanPersian(balanceRial),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-            if (hasDeficit) ...[
-              const SizedBox(height: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.errorContainer,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.warning_amber_rounded,
-                      size: 18,
-                      color: theme.colorScheme.error,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'کسری موجودی: ${formatTomanPersian(deficitRial)}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onErrorContainer,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: onConfirmReserve,
-                      icon: const Icon(Icons.tune, size: 16),
-                      label: const Text('انتخاب نوع غذا و سلف'),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: onTopUp != null
-                          ? () => onTopUp!(deficitRial)
-                          : null,
-                      icon: const Icon(
-                        Icons.account_balance_wallet_outlined,
-                        size: 18,
-                      ),
-                      label: Text(
-                        'شارژ حساب (${formatTomanPersian(deficitRial)})',
-                      ),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: theme.colorScheme.primary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ] else ...[
-              const SizedBox(height: 8),
-              FilledButton.icon(
-                onPressed: onConfirmReserve,
-                icon: const Icon(Icons.tune),
-                label: Text(
-                  'انتخاب نوع غذا و سلف (${toPersianDigits(selectedCount)} وعده)',
-                ),
-              ),
-            ],
-          ],
-        ),
       ),
     );
   }

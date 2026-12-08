@@ -151,7 +151,7 @@ void main() {
   );
 
   testWidgets(
-    'ReservationsScreen maintains independent batch selection state per account',
+    'ReservationsScreen opens BatchBookingSheet for the active account with its balance and week bookable meals',
     (tester) async {
       final state = AppState(
         accountStore: InMemoryAccountStore(),
@@ -173,89 +173,80 @@ void main() {
       final dateTue = DateTime.utc(2026, 10, 20);
       final dateWed = DateTime.utc(2026, 10, 21);
 
-      final menus = [
-        MealMenu(
-          date: dateTue,
-          slot: MealSlot.lunch,
-          halls: const [Hall(id: '1', name: 'مرکزی')],
-          dishes: const [
-            MenuOption(id: '1', name: 'قورمه سبزی', priceRial: 300000),
-          ],
-          reservable: true,
-        ),
-        MealMenu(
-          date: dateWed,
-          slot: MealSlot.lunch,
-          halls: const [Hall(id: '1', name: 'مرکزی')],
-          dishes: const [MenuOption(id: '2', name: 'قیمه', priceRial: 250000)],
-          reservable: true,
-        ),
-      ];
+      final menusByAccount = {
+        acc1: [
+          MealMenu(
+            date: dateTue,
+            slot: MealSlot.lunch,
+            halls: const [Hall(id: '1', name: 'مرکزی')],
+            dishes: const [
+              MenuOption(id: '1', name: 'قورمه سبزی', priceRial: 300000),
+            ],
+            reservable: true,
+          ),
+        ],
+        acc2: [
+          MealMenu(
+            date: dateTue,
+            slot: MealSlot.lunch,
+            halls: const [Hall(id: '1', name: 'مرکزی')],
+            dishes: const [
+              MenuOption(id: '1', name: 'قورمه سبزی', priceRial: 300000),
+            ],
+            reservable: true,
+          ),
+          MealMenu(
+            date: dateWed,
+            slot: MealSlot.lunch,
+            halls: const [Hall(id: '1', name: 'مرکزی')],
+            dishes: const [
+              MenuOption(id: '2', name: 'قیمه', priceRial: 250000),
+            ],
+            reservable: true,
+          ),
+        ],
+      };
 
       final clock = FixedServerClock.now(DateTime.utc(2026, 10, 18, 12));
 
       await tester.pumpWidget(
         wrap(
           state,
-          ReservationsScreen(state: state, clock: clock, menus: menus),
+          ReservationsScreen(
+            state: state,
+            clock: clock,
+            menusForAccount: (id) => menusByAccount[id] ?? const [],
+          ),
         ),
       );
       await tester.pumpAndSettle();
 
-      // 1. Initial view: Ali is active. Turn on multi-select.
+      // 1. Initial view: Ali is active. Tapping batch button opens BatchBookingSheet directly for Ali.
       expect(find.byIcon(Icons.checklist_rtl), findsOneWidget);
       await tester.tap(find.byIcon(Icons.checklist_rtl));
       await tester.pumpAndSettle();
 
-      // 2. Select Saturday meal for Ali
-      expect(find.byType(Checkbox), findsWidgets);
-      await tester.tap(find.byType(Checkbox).first);
+      expect(find.text('رزرو دسته‌ای ۱ وعده'), findsOneWidget);
+      expect(find.text(formatTomanPersian(300000)), findsWidgets);
+      expect(find.text(formatTomanPersian(500000)), findsWidgets);
+
+      // Close sheet
+      Navigator.of(tester.element(find.text('رزرو دسته‌ای ۱ وعده'))).pop();
       await tester.pumpAndSettle();
 
-      // Verify Ali's summary bar is visible with 1 meal
-      expect(find.text('۱ وعده انتخاب شده'), findsOneWidget);
-      expect(find.text('مجموع: ${formatTomanPersian(300000)}'), findsOneWidget);
-      // Chip for Ali shows badge count: Ali (1)
-      expect(find.textContaining('علی (۱)'), findsOneWidget);
-
-      // 3. Switch to Reza
+      // 2. Switch to Reza and open BatchBookingSheet for Reza.
       await tester.tap(find.textContaining('رضا'));
       await tester.pumpAndSettle();
 
-      // Reza's view is clean: not in selection mode, summary bar hidden
-      expect(find.text('۱ وعده انتخاب شده'), findsNothing);
-      expect(find.byIcon(Icons.close), findsNothing);
-      expect(find.byIcon(Icons.checklist_rtl), findsOneWidget);
-      // Ali's chip still shows (1) indicator!
-      expect(find.textContaining('علی (۱)'), findsOneWidget);
-
-      // 4. Activate selection mode for Reza and select Wednesday meal
       await tester.tap(find.byIcon(Icons.checklist_rtl));
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(Checkbox).last);
-      await tester.pumpAndSettle();
 
-      // Reza's summary bar shows 1 meal with Reza's price (25,000 Toman)
-      expect(find.text('۱ وعده انتخاب شده'), findsOneWidget);
-      expect(find.text('مجموع: ${formatTomanPersian(250000)}'), findsOneWidget);
-      expect(find.textContaining('رضا (۱)'), findsOneWidget);
-
-      // 5. Switch back to Ali: Ali's selections and mode are preserved!
-      await tester.tap(find.textContaining('علی'));
-      await tester.pumpAndSettle();
-
-      // Ali's summary bar shows 30,000 Toman, and selection mode is active
-      expect(find.byIcon(Icons.close), findsOneWidget);
-      expect(find.text('۱ وعده انتخاب شده'), findsOneWidget);
-      expect(find.text('مجموع: ${formatTomanPersian(300000)}'), findsOneWidget);
-
-      // 6. Switch back to Reza: Reza's selections are preserved!
-      await tester.tap(find.textContaining('رضا'));
-      await tester.pumpAndSettle();
-
-      expect(find.byIcon(Icons.close), findsOneWidget);
-      expect(find.text('۱ وعده انتخاب شده'), findsOneWidget);
-      expect(find.text('مجموع: ${formatTomanPersian(250000)}'), findsOneWidget);
+      expect(find.text('رزرو دسته‌ای ۲ وعده'), findsOneWidget);
+      expect(find.text(formatTomanPersian(550000)), findsOneWidget);
+      expect(
+        find.text('کسری موجودی: ${formatTomanPersian(250000)}'),
+        findsOneWidget,
+      );
     },
   );
 }

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [4.0.1] - 2026-12-09
+
+### Added & Changed
+- **One-Tap Direct Batch Booking Flow:** tapping the batch reserve button (`رزرو گروهی`) in `ReservationsScreen` now opens `BatchBookingSheet` directly pre-populated with all `bookable` meals of the displayed week, replacing the two-step multi-select mode and bottom summary bar.
+- **Per-Meal Removal, Slot Filters & Undo Restore:** added a remove button (`حذف از لیست رزرو گروهی`) on each meal row inside `BatchBookingSheet` with real-time total price and balance deficit updates, quick meal-slot filter chips (`صبحانه` / `ناهار` / `شام`) to exclude or restore an entire slot in one tap, an inline undo strip (`بازگردانی`) preserving prior dish/hall choices, and an empty-state `بازگردانی همه وعده‌ها` action.
+
+### Fixed & Added
+- **On-Demand Per-Hall Dish Loading:** dynamically fetches and caches missing `drpFood` options (`fetchHallOptions` / `loadHallOptions`) per `AccountId` in `menuStore` when switching dining halls in `BookingSheet`, `MealDetailSheet`, and `BatchBookingSheet`, with generation-guarded stale-response protection.
+
 ## [4.0.0] - 2026-12-07
 
 ### Security

@@ -34,6 +34,12 @@ class FakePortalClient implements PortalClient {
   /// The menus the portal reports. Empty until a test sets them.
   List<MealMenu> menus = const [];
 
+  /// Optional handler for [fetchHallOptions] in widget/unit tests.
+  Future<Map<MealRef, List<MenuOption>>> Function(
+    List<MealRef> meals,
+    HallId hallId,
+  )? onFetchHallOptions;
+
   /// The payments the portal reports.
   List<TopUpPayment> topUpPayments = const [];
 
@@ -95,6 +101,19 @@ class FakePortalClient implements PortalClient {
     Session session, {
     int days = 7,
   }) async => const BookableMenus(dates: [], menus: []);
+
+  @override
+  Future<Map<MealRef, List<MenuOption>>> fetchHallOptions(
+    Session session, {
+    required List<MealRef> meals,
+    required HallId hallId,
+  }) async {
+    final handler = onFetchHallOptions;
+    if (handler != null) {
+      return handler(meals, hallId);
+    }
+    return const {};
+  }
 
   @override
   Future<List<Reservation>> fetchReservations(Session session) async =>

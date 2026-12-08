@@ -9,7 +9,10 @@ import 'package:flutter/services.dart';
 
 import '../../../core/auth/account.dart';
 import '../../../core/auth/session_manager.dart'
-    show LoginRejectedException, SessionUnavailableException;
+    show
+        LoginRejectedException,
+        PortalUnreachableException,
+        SessionUnavailableException;
 import '../../../core/meal/meal_invariant.dart' show MealSource;
 import '../../../core/meal/models.dart';
 import '../../../core/portal/portal.dart';
@@ -33,6 +36,62 @@ class ReservationActionsCoordinator {
   /// The `(date, slot)` or `'batch'` key an action is currently in flight for.
   String? busyKey;
 
+  /// Fetches dish options for [meals] in [hallId] from the portal and persists
+  /// them into `menuStore` for [accountId].
+  Future<Map<MealRef, List<MenuOption>>> loadHallOptions(
+    AccountId accountId,
+    List<MealRef> meals,
+    HallId hallId,
+  ) async {
+    if (meals.isEmpty) return const {};
+    if (host.services.connectivity.isOffline) {
+      final online = await host.services.connectivity.checkConnection();
+      if (!online) {
+        throw const PortalUnreachableException(
+          'برای دریافت لیست غذای این سلف اتصال به اینترنت الزامی است.',
+        );
+      }
+    }
+
+    final fetched = await host.services.sessions.withSession(
+      accountId,
+      (session) => host.services.client.fetchHallOptions(
+        session,
+        meals: meals,
+        hallId: hallId,
+      ),
+    );
+
+    if (fetched.isNotEmpty) {
+      final updatedMenus = <MealMenu>[];
+      for (final entry in fetched.entries) {
+        final existing = host.findMenuFor(
+          accountId,
+          entry.key.date,
+          entry.key.slot,
+        );
+        if (existing == null) continue;
+        updatedMenus.add(
+          MealMenu(
+            date: existing.date,
+            slot: existing.slot,
+            halls: existing.halls,
+            dishes: existing.dishes,
+            reservable: existing.reservable,
+            optionsByHall: {...existing.optionsByHall, hallId: entry.value},
+          ),
+        );
+      }
+      if (updatedMenus.isNotEmpty) {
+        host.services.menuStore.store.upsert(updatedMenus, accountId: accountId);
+        await host.services.menuStore.persist();
+        host.state.menusChanged();
+      }
+    }
+
+    return fetched;
+  }
+
   /// Opens the booking sheet for a `(date, slot)` the student tapped.
   Future<void> bookMeal(DateTime date, MealSlot slot) async {
     final accountId =
@@ -46,6 +105,7 @@ class ReservationActionsCoordinator {
       menu = host.findMenuFor(accountId, date, slot);
     }
     if (menu == null) return;
+    final currentMenu = menu;
 
     final currentBalance = host.state.balanceFor(accountId);
     final account = host.state.accountFor(accountId);
@@ -54,9 +114,14 @@ class ReservationActionsCoordinator {
 
     await BookingSheet.show(
       ctx,
-      menu: menu,
+      menu: currentMenu,
       accountName: account?.resolvedName,
       currentBalanceRial: currentBalance,
+      onLoadHallOptions: (hallId) async {
+        final ref = MealRef(date: currentMenu.date, slot: currentMenu.slot);
+        final fetched = await loadHallOptions(accountId, [ref], hallId);
+        return fetched[ref];
+      },
       onTopUp: (deficit, offering) {
         if (offering != null) {
           host.pendingAction = PendingReserveOfferingsAction(
@@ -209,6 +274,13 @@ class ReservationActionsCoordinator {
       menu: menu,
       accountName: account?.resolvedName,
       currentBalanceRial: currentBalance,
+      onLoadHallOptions: menu == null
+          ? null
+          : (hallId) async {
+              final ref = MealRef(date: menu.date, slot: menu.slot);
+              final fetched = await loadHallOptions(accountId, [ref], hallId);
+              return fetched[ref];
+            },
       onModify: (offering) => modifyMeal(accountId, offering),
       onTopUp: (deficit, offering) {
         if (offering != null) {

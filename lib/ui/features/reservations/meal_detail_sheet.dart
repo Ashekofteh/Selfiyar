@@ -46,6 +46,7 @@ class MealDetailSheet extends StatefulWidget {
     this.accountName,
     this.currentBalanceRial,
     this.onModify,
+    this.onLoadHallOptions,
     this.onTopUp,
     this.onCancel,
     this.onSell,
@@ -68,6 +69,9 @@ class MealDetailSheet extends StatefulWidget {
 
   /// Submits the modified offering (dish and/or hall). Returns null on success or an error message.
   final Future<String?> Function(MealOffering offering)? onModify;
+
+  /// Loads dish options for [hallId] on demand when missing from [menu].
+  final Future<List<MenuOption>?> Function(HallId hallId)? onLoadHallOptions;
 
   /// Directs the student to top-up when a balance deficit is detected.
   final void Function(int deficitRial, MealOffering? offering)? onTopUp;
@@ -95,6 +99,7 @@ class MealDetailSheet extends StatefulWidget {
     String? accountName,
     int? currentBalanceRial,
     Future<String?> Function(MealOffering offering)? onModify,
+    Future<List<MenuOption>?> Function(HallId hallId)? onLoadHallOptions,
     void Function(int deficitRial, MealOffering? offering)? onTopUp,
     VoidCallback? onCancel,
     VoidCallback? onSell,
@@ -112,6 +117,7 @@ class MealDetailSheet extends StatefulWidget {
         accountName: accountName,
         currentBalanceRial: currentBalanceRial,
         onModify: onModify,
+        onLoadHallOptions: onLoadHallOptions,
         onTopUp: onTopUp,
         onCancel: onCancel,
         onSell: onSell,
@@ -126,22 +132,31 @@ class MealDetailSheet extends StatefulWidget {
 }
 
 class _MealDetailSheetState extends State<MealDetailSheet> {
+  MealMenu? _menu;
   OptionId? _selectedDishId;
   HallId? _selectedHallId;
   OptionId? _initialDishId;
   HallId? _initialHallId;
+  String? _preferredDishKey;
 
   bool _saving = false;
+  bool _loadingHall = false;
+  String? _hallLoadError;
+  int _hallLoadGeneration = 0;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    _menu = widget.menu;
     _resolveInitialSelection();
   }
 
+  bool _needsHallLoad(MealMenu menu, HallId hallId) =>
+      menu.hasHallOptions && !menu.optionsByHall.containsKey(hallId);
+
   void _resolveInitialSelection() {
-    final menu = widget.menu;
+    final menu = _menu;
     if (menu == null) return;
 
     // Match initial hall first: the row's dish belongs to it, and the menu's
@@ -177,11 +192,25 @@ class _MealDetailSheetState extends State<MealDetailSheet> {
                 _normalize(d.name).contains(normalizedRowDish)),
         orElse: () => null,
       );
-      _initialDishId = match?.id ?? initialDishes.first.id;
+      final chosen = match ?? initialDishes.first;
+      _initialDishId = chosen.id;
+      _preferredDishKey = chosen.dishKey;
     } else if (initialDishes.isNotEmpty) {
       _initialDishId = initialDishes.first.id;
+      _preferredDishKey = initialDishes.first.dishKey;
+    } else if (widget.row.dishName != null) {
+      _preferredDishKey = normalizeDishName(widget.row.dishName!);
     }
     _selectedDishId = _initialDishId;
+
+    if (_canEdit &&
+        _selectedHallId != null &&
+        _needsHallLoad(menu, _selectedHallId!) &&
+        widget.onLoadHallOptions != null) {
+      _loadingHall = true;
+      final generation = ++_hallLoadGeneration;
+      unawaited(_fetchHallOptions(_selectedHallId!, generation));
+    }
   }
 
   static String _normalize(String input) => input
@@ -192,8 +221,8 @@ class _MealDetailSheetState extends State<MealDetailSheet> {
 
   bool get _canEdit =>
       widget.row.cancellable &&
-      widget.menu != null &&
-      widget.menu!.reservable &&
+      _menu != null &&
+      _menu!.reservable &&
       widget.onModify != null &&
       !widget.row.isConsumed &&
       !widget.row.isDistributionPassed;
@@ -204,7 +233,7 @@ class _MealDetailSheetState extends State<MealDetailSheet> {
 
   /// The dishes of the currently selected hall.
   List<MenuOption> get _dishes {
-    final menu = widget.menu;
+    final menu = _menu;
     if (menu == null) return const [];
     final hall = _selectedHallId;
     if (hall == null) return menu.dishes;
@@ -219,8 +248,9 @@ class _MealDetailSheetState extends State<MealDetailSheet> {
   }
 
   Hall? get _currentHall {
-    if (widget.menu == null) return null;
-    return widget.menu!.halls.cast<Hall?>().firstWhere(
+    final menu = _menu;
+    if (menu == null) return null;
+    return menu.halls.cast<Hall?>().firstWhere(
       (h) => h?.id == _selectedHallId,
       orElse: () => null,
     );
@@ -230,7 +260,7 @@ class _MealDetailSheetState extends State<MealDetailSheet> {
     final rowPrice = widget.row.priceRial;
     if (rowPrice != null) return rowPrice;
 
-    final menu = widget.menu;
+    final menu = _menu;
     if (menu == null) return 0;
     final dishes = _initialHallId == null
         ? menu.dishes
@@ -253,7 +283,7 @@ class _MealDetailSheetState extends State<MealDetailSheet> {
   }
 
   MealOffering? get _selectedOffering {
-    final menu = widget.menu;
+    final menu = _menu;
     final dish = _currentDish;
     final hall = _currentHall;
     if (menu == null || dish == null || hall == null) return null;
@@ -266,11 +296,76 @@ class _MealDetailSheetState extends State<MealDetailSheet> {
     );
   }
 
+  void _reconcileDishForSelectedHall() {
+    final nextDishes = _dishes;
+    if (nextDishes.isEmpty) {
+      _selectedDishId = null;
+      return;
+    }
+    if (_selectedDishId != null &&
+        nextDishes.any((d) => d.id == _selectedDishId)) {
+      return;
+    }
+    if (_preferredDishKey != null) {
+      for (final d in nextDishes) {
+        if (d.dishKey == _preferredDishKey) {
+          _selectedDishId = d.id;
+          return;
+        }
+      }
+    }
+    _selectedDishId = nextDishes.first.id;
+  }
+
+  Future<void> _fetchHallOptions(HallId hallId, int generation) async {
+    final loader = widget.onLoadHallOptions;
+    if (loader == null) return;
+    try {
+      final options = await loader(hallId);
+      if (!mounted) return;
+      setState(() {
+        final menu = _menu;
+        if (options != null && menu != null) {
+          _menu = MealMenu(
+            date: menu.date,
+            slot: menu.slot,
+            halls: menu.halls,
+            dishes: menu.dishes,
+            reservable: menu.reservable,
+            optionsByHall: {...menu.optionsByHall, hallId: options},
+          );
+        }
+        if (_hallLoadGeneration != generation) return;
+        _loadingHall = false;
+        if (options == null) {
+          _hallLoadError =
+              'لیست غذای این سلف دریافت نشد. دوباره تلاش کنید.';
+        } else {
+          _hallLoadError = null;
+          if (_selectedHallId == hallId) {
+            _reconcileDishForSelectedHall();
+            if (_initialHallId == hallId && _initialDishId == null) {
+              _initialDishId = _selectedDishId;
+            }
+          }
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        if (_hallLoadGeneration != generation) return;
+        _loadingHall = false;
+        _hallLoadError =
+            'خطا در دریافت لیست غذای این سلف. اتصال را بررسی کنید.';
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final row = widget.row;
-    final menu = widget.menu;
+    final menu = _menu;
 
     return SafeArea(
       child: Padding(
@@ -596,7 +691,76 @@ class _MealDetailSheetState extends State<MealDetailSheet> {
           ],
         ),
         const SizedBox(height: 10),
-        if (hasMultipleDishes) ...[
+        if (_loadingHall) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerHighest.withValues(
+                alpha: 0.4,
+              ),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'در حال دریافت لیست غذای این سلف...',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ] else if (_hallLoadError != null) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.errorContainer.withValues(alpha: 0.5),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: 18,
+                  color: theme.colorScheme.error,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _hallLoadError!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onErrorContainer,
+                    ),
+                  ),
+                ),
+                if (_selectedHallId != null && widget.onLoadHallOptions != null)
+                  TextButton(
+                    onPressed: () {
+                      final hallId = _selectedHallId!;
+                      final generation = ++_hallLoadGeneration;
+                      setState(() {
+                        _loadingHall = true;
+                        _hallLoadError = null;
+                      });
+                      unawaited(_fetchHallOptions(hallId, generation));
+                    },
+                    child: const Text('تلاش مجدد'),
+                  ),
+              ],
+            ),
+          ),
+        ] else if (hasMultipleDishes) ...[
           Text(
             'انتخاب غذا:',
             style: theme.textTheme.labelMedium?.copyWith(
@@ -607,7 +771,17 @@ class _MealDetailSheetState extends State<MealDetailSheet> {
           RadioGroup<String>(
             groupValue: _selectedDishId,
             onChanged: (v) {
-              if (v != null) setState(() => _selectedDishId = v);
+              if (v != null) {
+                setState(() {
+                  _selectedDishId = v;
+                  for (final d in dishes) {
+                    if (d.id == v) {
+                      _preferredDishKey = d.dishKey;
+                      break;
+                    }
+                  }
+                });
+              }
             },
             child: Column(
               children: [
@@ -659,21 +833,30 @@ class _MealDetailSheetState extends State<MealDetailSheet> {
             groupValue: _selectedHallId,
             onChanged: (v) {
               if (v == null) return;
+              if (_selectedHallId == v &&
+                  !_loadingHall &&
+                  _hallLoadError == null) {
+                return;
+              }
+              final generation = ++_hallLoadGeneration;
               setState(() {
+                final current = _currentDish;
+                if (current != null) {
+                  _preferredDishKey = current.dishKey;
+                }
                 _selectedHallId = v;
-                // A hall's dish ids are its own. Keep the previous pick only
-                // when this hall lists it; otherwise take this hall's first —
-                // never the previous hall's id (C3).
-                final nextDishes = menu.dishesForHall(v);
-                if (_selectedDishId != null &&
-                    nextDishes.any((d) => d.id == _selectedDishId)) {
-                  // Still valid for this hall.
+                _hallLoadError = null;
+                if (_needsHallLoad(menu, v)) {
+                  _selectedDishId = null;
+                  _loadingHall = widget.onLoadHallOptions != null;
                 } else {
-                  _selectedDishId = nextDishes.isEmpty
-                      ? null
-                      : nextDishes.first.id;
+                  _loadingHall = false;
+                  _reconcileDishForSelectedHall();
                 }
               });
+              if (_needsHallLoad(menu, v) && widget.onLoadHallOptions != null) {
+                unawaited(_fetchHallOptions(v, generation));
+              }
             },
             child: Column(
               children: [
@@ -695,10 +878,17 @@ class _MealDetailSheetState extends State<MealDetailSheet> {
             ),
           ),
         ],
-        if (hasMultipleHalls && dishes.isEmpty) ...[
+        if (hasMultipleHalls &&
+            dishes.isEmpty &&
+            !_loadingHall &&
+            _hallLoadError == null) ...[
           const SizedBox(height: 8),
           Text(
-            'لیست غذای این سلف خوانده نشده است. سلف دیگری انتخاب کنید.',
+            (_selectedHallId != null &&
+                    menu.hasHallOptions &&
+                    menu.optionsByHall.containsKey(_selectedHallId!))
+                ? 'برای این وعده در این سلف غذایی تعریف نشده است.'
+                : 'لیست غذای این سلف خوانده نشده است. سلف دیگری انتخاب کنید.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -711,7 +901,10 @@ class _MealDetailSheetState extends State<MealDetailSheet> {
           SizedBox(
             width: double.infinity,
             child: FilledButton.icon(
-              onPressed: (_saving || widget.busy) ? null : _submitModification,
+              onPressed:
+                  (_saving || widget.busy || _loadingHall)
+                      ? null
+                      : _submitModification,
               icon: _saving
                   ? const SizedBox(
                       width: 18,
@@ -941,7 +1134,7 @@ class _MealDetailSheetState extends State<MealDetailSheet> {
   }
 
   Future<void> _submitModification() async {
-    final menu = widget.menu;
+    final menu = _menu;
     final dish = _currentDish;
     final hall = _currentHall;
     if (menu == null || dish == null || hall == null) return;
