@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [4.0.2] - 2026-12-09
+
+### Fixed
+- **Consecutive & Retry Android SMS OTP Autofill:** eliminated duplicate `startSmsUserConsent(null)` queueing in Google Play Services by reusing fresh active consent sessions (`force: false`) across gateway page loads, card autofill taps, OTP button clicks, and app resume events.
+- **Stale `TIMEOUT` Broadcast Protection (`SmsConsentState` & `MainActivity`):** switched to monotonic `SystemClock.elapsedRealtime()` timing, ignored stale `CommonStatusCodes.TIMEOUT` broadcasts arriving from earlier orphaned GMS requests before start acknowledgement or `< 4 min`, and kept `smsVerificationReceiver` registered on timeout so trailing `SUCCESS` broadcasts arriving milliseconds later are not dropped.
+- **Same-Session OTP Retry & Gateway JS Detection:** replaced `_receivedOtp == null` re-arm guards in `TopUpGatewayScreen` with an explicit `_awaitingOtp` flag; expanded `gateway_js_scripts.dart` to recurse into same-origin `<iframe>`s, cover additional Persian dynamic-OTP button labels while excluding pay/cancel controls, and detect fresh/cleared payment forms (`payment_form_ready`).
+- **Gateway & Receiver Lifecycle Race Guards:** scoped `PlatformBridge` callbacks in `TopUpCoordinator` by session token so delayed `dispose()` on a popping route cannot stop a new session's receiver, verified `wasCurrent` in `onActivityResult` before unregistering, preserved deferred `pendingConsentIntent` / `pendingOtpMessage` across in-session starts, and added a 4-second dialog-launch watchdog against silently dropped `startActivityForResult` calls.
+
 ## [4.0.1] - 2026-12-09
 
 ### Added & Changed
